@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { NavLayout, NavGroupConfig } from '../types.js'
 import { sanitizeNavGroups } from '../utils/navLayoutValidation.js'
+import { listDefaultEntries, mergeNavLayout } from '../utils/mergeNavLayout.js'
 
 const CACHE_KEY = 'admin-nav-layout'
 const CACHE_DEFAULT_KEY = 'admin-nav-default'
@@ -65,11 +66,22 @@ let _cachedNavVersion: number | null = null
 /** Viewer the module cache above was filled for (see `cacheOwnerKey`). */
 let _cachedOwner: string | null = null
 
+type LayoutListener = (layout: NavGroupConfig[], isCustom: boolean) => void
+/** Mounted instances: a save or reset in the editor must reach the sidebar. */
+const _listeners = new Set<LayoutListener>()
+const publishLayout: LayoutListener = (layout, isCustom) =>
+  _listeners.forEach((listener) => listener(layout, isCustom))
+
 interface UseNavPreferencesReturn {
   /** Current nav layout (user's custom or default) */
   layout: NavGroupConfig[]
   /** Whether the layout is loaded */
   isLoaded: boolean
+  /**
+   * Outcome of the last read from the server. `isLoaded` also turns true on a
+   * cached or failed load; only `'ready'` means `layout` is what is stored.
+   */
+  serverStatus: 'loading' | 'ready' | 'error'
   /** Whether a save/reset operation is in progress */
   isSaving: boolean
   /** Whether the current layout differs from default */
@@ -235,6 +247,10 @@ export interface ResolveLayoutArgs {
   currentVersion: number | undefined
   /** Groups read back from the stored preferences (`null` when there are none). */
   storedGroups: NavGroupConfig[] | null
+  /** Record of the default the layout was saved against (`navLayout.defaults`). */
+  storedDefaults?: unknown
+  /** Recorded entries the server no longer has (`removed` of the preferences read). */
+  removed?: readonly string[]
   /** Nav to fall back to. */
   defaultNav: NavGroupConfig[]
 }
@@ -242,34 +258,35 @@ export interface ResolveLayoutArgs {
 export interface ResolvedLayout {
   layout: NavGroupConfig[]
   isCustom: boolean
-  /** True when the stored preferences are stale and must be deleted server-side. */
-  discardStored: boolean
 }
 
 /**
- * Decide which layout to display, and whether the stored one is stale.
+ * Decide which layout to display. Pure, and it never asks for a deletion: only
+ * the user's own reset removes a stored layout.
  *
- * Pure on purpose: the migration deletes the only thing this plugin persists,
- * so the decision must be readable and checkable on its own. The four cases:
- * current version unknown → never discard; no stored version → keep the stored
- * layout; versions equal → keep; versions differ → discard.
+ * The version only means something next to a stored layout (a row created by a
+ * collapse alone carries the collection's default). When both versions are known
+ * and differ, the stored layout is merged with the current default.
  */
 export function resolveLayout({
   storedVersion,
   currentVersion,
   storedGroups,
+  storedDefaults,
+  removed,
   defaultNav,
 }: ResolveLayoutArgs): ResolvedLayout {
-  const versionMismatch =
+  if (!storedGroups) return { layout: defaultNav, isCustom: false }
+
+  const outdated =
     currentVersion !== undefined && storedVersion !== null && storedVersion !== currentVersion
 
-  if (versionMismatch) {
-    return { layout: defaultNav, isCustom: false, discardStored: true }
+  return {
+    layout: outdated
+      ? mergeNavLayout(storedGroups, defaultNav, storedDefaults, removed)
+      : storedGroups,
+    isCustom: true,
   }
-  if (storedGroups) {
-    return { layout: storedGroups, isCustom: true, discardStored: false }
-  }
-  return { layout: defaultNav, isCustom: false, discardStored: false }
 }
 
 /**
@@ -301,6 +318,8 @@ export function useNavPreferences(
    * permission-filtered nav to the next.
    */
   ownerKey: string | null = null,
+  /** `revalidate`: read the server on mount even when the cache is fresh. */
+  { revalidate = false }: { revalidate?: boolean } = {},
 ): UseNavPreferencesReturn {
   // Use module cache if available (SPA re-mount), otherwise empty (SSR-safe)
   const ownedLayout = moduleCacheOwnedBy(ownerKey)
@@ -309,12 +328,16 @@ export function useNavPreferences(
     ownedLayout ? _cachedDefaultNav ?? [] : [],
   )
   const [isLoaded, setIsLoaded] = useState(ownedLayout !== null)
+  const [serverStatus, setServerStatus] = useState<UseNavPreferencesReturn['serverStatus']>('loading')
   const [isSaving, setIsSaving] = useState(false)
   const [isCustom, setIsCustom] = useState(ownedLayout ? _cachedIsCustom ?? false : false)
   const [collapsedGroups, setCollapsedGroupsState] = useState<string[]>(
     ownedLayout ? _cachedCollapsedGroups ?? [] : [],
   )
   const abortRef = useRef<AbortController | null>(null)
+  // The stored record minus what left the app. Carried into the next save, so an
+  // entry merely hidden from this user is still known when it is really removed.
+  const recordRef = useRef<Record<string, string>>({})
   const collapsedSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const navVersionRef = useRef<number | undefined>(
     ownedLayout ? _cachedNavVersion ?? undefined : undefined,
@@ -335,6 +358,7 @@ export function useNavPreferences(
 
       if (!defaultRes.ok || !prefsRes.ok) {
         console.warn('[admin-nav] Failed to fetch nav config')
+        setServerStatus('error')
         setIsLoaded(true)
         return
       }
@@ -347,9 +371,6 @@ export function useNavPreferences(
       navVersionRef.current = currentNavVersion
       setDefaultNav(newDefaultNav)
 
-      // Version migration: if the stored preferences were saved against a
-      // different nav structure (version mismatch), discard them so the
-      // user gets the updated default navigation instead of a stale layout.
       const storedVersion: number | null = prefsData.version ?? null
       // Re-check what comes back instead of trusting it because it is stored.
       // `isSafeHref` only ever ran on the write paths, so any layout that
@@ -365,30 +386,30 @@ export function useNavPreferences(
       if (Array.isArray(rawStoredGroups) && rawStoredGroups.length > 0 && !storedGroups) {
         console.warn('[admin-nav] Stored nav layout rejected (unsafe or malformed) — falling back to the default nav')
       }
-      const { layout: newLayout, isCustom: newIsCustom, discardStored } = resolveLayout({
+      const { layout: newLayout, isCustom: newIsCustom } = resolveLayout({
         storedVersion,
         currentVersion: currentNavVersion,
         storedGroups,
+        storedDefaults: prefsData.navLayout?.defaults,
+        removed: prefsData.removed,
         defaultNav: newDefaultNav,
       })
 
-      if (discardStored) {
-        console.info('[admin-nav] Nav structure changed (stored version %d, current %d) — resetting preferences to defaults', storedVersion, currentNavVersion)
-        // Fire-and-forget: delete stale preferences on the server
-        fetch(`${basePath}/preferences`, { method: 'DELETE' }).catch(() => {})
-      }
+      const gone = new Set<string>(prefsData.removed ?? [])
+      recordRef.current = Object.fromEntries(
+        Object.entries<string>(prefsData.navLayout?.defaults ?? {}).filter(([key]) => !gone.has(key)),
+      )
 
-      // Restore collapsed groups from server preferences (skip if version mismatch — groups may no longer exist)
-      if (!discardStored) {
-        const serverCollapsed: string[] = prefsData.collapsedGroups ?? []
-        if (serverCollapsed.length > 0) {
-          setCollapsedGroupsState(serverCollapsed)
-          writeCollapsedCache(ownerKey, serverCollapsed)
-        }
+      // Restore collapsed groups from server preferences
+      const serverCollapsed: string[] = prefsData.collapsedGroups ?? []
+      if (serverCollapsed.length > 0) {
+        setCollapsedGroupsState(serverCollapsed)
+        writeCollapsedCache(ownerKey, serverCollapsed)
       }
 
       setLayout(newLayout)
       setIsCustom(newIsCustom)
+      setServerStatus('ready')
       setIsLoaded(true)
 
       // Persist to both caches for instant render
@@ -396,6 +417,7 @@ export function useNavPreferences(
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         console.warn('[admin-nav] Error loading preferences:', err)
+        setServerStatus('error')
         setIsLoaded(true)
       }
     }
@@ -430,24 +452,33 @@ export function useNavPreferences(
     }
 
     // Skip server fetch if cache is fresh (< TTL) — and only if it is ours.
-    if (moduleCacheOwnedBy(ownerKey) && isCacheFresh(ownerKey, Date.now())) {
+    if (!revalidate && moduleCacheOwnedBy(ownerKey) && isCacheFresh(ownerKey, Date.now())) {
       return () => { abortRef.current?.abort() }
     }
 
     // Fetch in background to stay in sync with server
     loadPreferences()
     return () => { abortRef.current?.abort() }
-  }, [loadPreferences, ownerKey])
+  }, [loadPreferences, ownerKey, revalidate])
+
+  useEffect(() => {
+    const listener: LayoutListener = (nextLayout, nextIsCustom) => {
+      setLayout(nextLayout)
+      setIsCustom(nextIsCustom)
+    }
+    _listeners.add(listener)
+    return () => void _listeners.delete(listener)
+  }, [])
 
   const save = useCallback(async (groups: NavGroupConfig[]): Promise<boolean> => {
     setIsSaving(true)
     try {
-      // Saving with a guessed version (the old `?? 1`) was destructive: the next
-      // load compared 1 against the real nav fingerprint, called that a
-      // migration and deleted the layout we had just stored. The version is
+      // Never save with a guessed version: the next load would read the layout
+      // as outdated. The version is
       // unknown whenever the fresh-cache short-circuit skipped the fetch, so
       // fetch it once rather than guessing — and give up rather than write it wrong.
       let version = navVersionRef.current
+      let savedAgainst = defaultNav
       if (version === undefined) {
         try {
           const metaRes = await fetch(`${basePath}/default-nav`)
@@ -456,6 +487,7 @@ export function useNavPreferences(
             if (typeof metaData?.navVersion === 'number') {
               version = metaData.navVersion
               navVersionRef.current = version
+              savedAgainst = metaData.defaultNav ?? []
             }
           }
         } catch {
@@ -467,7 +499,12 @@ export function useNavPreferences(
         return false
       }
 
-      const navLayout: NavLayout = { groups, version }
+      const defaults = { ...recordRef.current, ...listDefaultEntries(savedAgainst) }
+      const navLayout: NavLayout = {
+        groups,
+        version,
+        ...(Object.keys(defaults).length > 0 && { defaults }),
+      }
       const res = await fetch(`${basePath}/preferences`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -475,8 +512,8 @@ export function useNavPreferences(
       })
 
       if (res.ok) {
-        setLayout(groups)
-        setIsCustom(true)
+        recordRef.current = defaults
+        publishLayout(groups, true)
         // Update cache immediately — including the version, otherwise the next
         // mount reads back a cache with no version and guesses again.
         writeCache(ownerKey, groups, defaultNav, true, version)
@@ -495,8 +532,8 @@ export function useNavPreferences(
     try {
       const res = await fetch(`${basePath}/preferences`, { method: 'DELETE' })
       if (res.ok) {
-        setLayout(defaultNav)
-        setIsCustom(false)
+        recordRef.current = {}
+        publishLayout(defaultNav, false)
         // Update cache with defaults, version included (see save()).
         writeCache(ownerKey, defaultNav, defaultNav, false, navVersionRef.current)
         return true
@@ -541,6 +578,7 @@ export function useNavPreferences(
   return {
     layout,
     isLoaded,
+    serverStatus,
     isSaving,
     isCustom,
     save,

@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useAuth } from '@payloadcms/ui'
-import { cacheOwnerKey, useNavPreferences, DEFAULT_BASE_PATH } from '../hooks/useNavPreferences.js'
+import { cacheOwnerKey, useNavPreferences } from '../hooks/useNavPreferences.js'
+import { useAdminRoutes } from '../hooks/useAdminRoutes.js'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
 import { StyleInjector } from './StyleInjector.js'
 import { ErrorBoundary } from './ErrorBoundary.js'
@@ -16,6 +17,12 @@ import { resolveLabel } from '../utils.js'
 
 /** localStorage key for the persisted collapsed-rail state (per-browser) */
 const RAIL_STORAGE_KEY = 'admin-nav-rail-collapsed'
+
+/**
+ * Stored in `collapsedGroups` when the user opened every group: an empty list
+ * means "never chose", where `defaultCollapsed` applies.
+ */
+const NONE_COLLAPSED = ''
 
 /** Icon rendered in place of an unknown icon name — must exist in the registry. */
 const UNKNOWN_ICON_FALLBACK = 'box'
@@ -155,8 +162,9 @@ interface DefaultNavMeta {
  * - User profile + availability popover above the footer
  * - Optional consumer-provided footer slot replacing the Customize link
  */
-const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BASE_PATH }) => {
+const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath: endpointsPath }) => {
   const { t, i18n } = usePluginTranslation()
+  const { adminHref, endpoints: basePath } = useAdminRoutes(endpointsPath)
   // The nav cache outlives a logout (sessionStorage lives as long as the tab,
   // the module cache as long as the JS context): it is scoped to the viewer so
   // the next account does not inherit this one's permission-filtered sidebar.
@@ -172,7 +180,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
   const search = searchParams?.toString() ? `?${searchParams.toString()}` : ''
   const fullUrl = pathname + search
 
-  const isDashboard = pathname === '/admin' || pathname === '/admin/'
+  const isDashboard = pathname === adminHref() || pathname === adminHref('/')
 
   const lang = i18n.language
   const fallbackLang = i18n.fallbackLanguage as string
@@ -206,13 +214,26 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
   // ── Filter / jump-to ─────────────────────────────────────────────
   const [filter, setFilter] = useState('')
   const filterInputRef = useRef<HTMLInputElement | null>(null)
+  // ⌘K pressed on the rail, which has no field: focus it once the sidebar is open.
+  const focusPendingRef = useRef(false)
+
+  useEffect(() => {
+    if (railCollapsed || !focusPendingRef.current) return
+    focusPendingRef.current = false
+    filterInputRef.current?.focus()
+  }, [railCollapsed])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // ⌘K / Ctrl+K → focus filter
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        filterInputRef.current?.focus()
+        if (!filterInputRef.current) {
+          focusPendingRef.current = true
+          setRailCollapsed(false) // for this page only: the saved preference stays
+          return
+        }
+        filterInputRef.current.focus()
         filterInputRef.current?.select()
         return
       }
@@ -286,6 +307,10 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
     }
   }, [meta.hasBadges])
 
+  // Loaded with nothing: leave the room, and the screen width, to Payload's own nav.
+  const isEmpty = isLoaded && layout.length === 0
+  const showRail = railCollapsed && !isEmpty
+
   // ── Layout filtering (visibility + jump-to filter) ───────────────
   const trimmedFilter = filter.trim().toLowerCase()
 
@@ -328,22 +353,18 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
 
   const toggleGroup = useCallback(
     (groupId: string) => {
-      const isCurrentlyCollapsed = collapsed[groupId] ?? false
-      let newCollapsed: string[]
-      if (isCurrentlyCollapsed) {
-        newCollapsed = collapsedGroups.filter((id) => id !== groupId)
-      } else {
-        newCollapsed = [...collapsedGroups, groupId]
-      }
-      setCollapsedGroups(newCollapsed)
+      // Start from what is on screen, `defaultCollapsed` groups included.
+      const next = new Set(Object.keys(collapsed).filter((id) => id && collapsed[id]))
+      if (!next.delete(groupId)) next.add(groupId)
+      setCollapsedGroups(next.size > 0 ? [...next] : [NONE_COLLAPSED])
     },
-    [collapsed, collapsedGroups, setCollapsedGroups],
+    [collapsed, setCollapsedGroups],
   )
 
   // Default Customize link rendered both as the standalone footer and
   // as the fallback for navFooterSlot if its import fails.
   const customizeLink = (
-    <Link href="/admin/nav-customizer" prefetch={false} className="admin-nav__customize-link">
+    <Link href={adminHref('/nav-customizer')} prefetch={false} className="admin-nav__customize-link">
       <NavIcon name="settings" size={12} />
       {t('plugin-admin-nav:customize')}
     </Link>
@@ -363,7 +384,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
       </button>
 
       <Link
-        href="/admin"
+        href={adminHref()}
         prefetch={false}
         className={`admin-nav__rail-item admin-nav__rail-item--dash${isDashboard ? ' admin-nav__rail-item--active' : ''}`}
         title={t('plugin-admin-nav:dashboard')}
@@ -443,7 +464,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
 
       {/* Dashboard link */}
       <Link
-        href="/admin"
+        href={adminHref()}
         prefetch={false}
         className={`admin-nav__dashboard-link${isDashboard ? ' admin-nav__dashboard-link--active' : ''}`}
       >
@@ -452,7 +473,8 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
       </Link>
 
       {visibleGroups.map((group) => {
-        const isCollapsed = collapsed[group.id]
+        // A search shows its matches wherever they are.
+        const isCollapsed = !trimmedFilter && collapsed[group.id]
         const groupBadgeValue = badges.groups[group.id]
 
         return (
@@ -461,7 +483,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
             <button
               type="button"
               className="admin-nav__group-title"
-              onClick={() => toggleGroup(group.id)}
+              onClick={() => !trimmedFilter && toggleGroup(group.id)}
               aria-expanded={!isCollapsed}
             >
               <span className="admin-nav__group-title-text">
@@ -584,11 +606,11 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
     <>
       <StyleInjector />
       <div
-        data-admin-nav=""
-        className={`admin-nav${railCollapsed ? ' admin-nav--rail' : ''}${isLoaded ? '' : ' admin-nav--loading'}`}
+        data-admin-nav={isEmpty ? 'empty' : ''}
+        className={`admin-nav${showRail ? ' admin-nav--rail' : ''}${isLoaded ? '' : ' admin-nav--loading'}`}
       >
         {/* Header: collapse toggle + brand (hidden in rail; rail has its own expand button) */}
-        {!railCollapsed && (
+        {!showRail && (
           <div className="admin-nav__header">
             <button
               type="button"
@@ -620,7 +642,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
           </div>
         )}
 
-        {railCollapsed ? renderRail() : renderFull()}
+        {showRail ? renderRail() : renderFull()}
       </div>
     </>
   )

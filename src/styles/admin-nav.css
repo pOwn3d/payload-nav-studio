@@ -52,7 +52,7 @@
   --nav-text: var(--theme-elevation-800, #3a362f);
   --nav-icon: var(--theme-elevation-500, #7a7468);
   --nav-muted: var(--theme-elevation-450, #9a9389);
-  --nav-section-label: var(--theme-elevation-450, #a89f8f);
+  --nav-section-label: var(--theme-elevation-550, #6f685c);
   --nav-child-text: #5a6b8a; /* sub-item resting color (slate, ink family) */
 
   /* Badges (mono pill, sober) */
@@ -86,7 +86,7 @@
   --nav-text: var(--theme-elevation-800, #cdd2e4);
   --nav-icon: var(--theme-elevation-500, #8b93ad);
   --nav-muted: var(--theme-elevation-450, #6b7388);
-  --nav-section-label: var(--theme-elevation-450, #5d6580);
+  --nav-section-label: var(--theme-elevation-550, #8b93ad);
   --nav-child-text: #9aa6c4;
 
   --nav-badge-bg: var(--theme-elevation-100, #2a3350);
@@ -104,9 +104,10 @@
    plugin), DefaultNavClient, afterNavLinks and .nav__controls are all direct
    siblings inside .nav__wrap. A general `~ *` therefore also hid the settings
    menu, the logout button, and every afterNavLinks component injected by other
-   plugins. */
-[data-admin-nav] ~ .nav-group,
-[data-admin-nav] ~ .browse-by-folder-button {
+   plugins.
+   Not when the plugin has no menu to show instead ("empty": the load failed), and
+   never the "Browse by folder" button, which the plugin does not replace. */
+[data-admin-nav]:not([data-admin-nav='empty']) ~ .nav-group {
   display: none !important;
 }
 
@@ -895,6 +896,10 @@ html:has(.admin-nav--rail) .nav__scroll {
   padding: 20px 0;
 }
 
+.admin-nav-customizer__no-results--error {
+  color: var(--theme-text);
+}
+
 .admin-nav-customizer__drag-overlay {
   padding: 8px 16px;
   border-radius: var(--admin-nav-radius);
@@ -1071,6 +1076,20 @@ html:has(.admin-nav--rail) .nav__scroll {
   background-color: var(--theme-elevation-50);
   border-bottom: 1px solid var(--nav-border);
   cursor: grab;
+}
+
+.admin-nav-sortable__handle {
+  display: inline-flex;
+  padding: 2px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: inherit;
+  cursor: grab;
+}
+
+.admin-nav-sortable__handle:focus-visible {
+  outline: 2px solid var(--nav-accent);
 }
 
 .admin-nav-sortable-group__title {

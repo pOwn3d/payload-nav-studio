@@ -59,7 +59,8 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 
 - **Group reordering** — drag entire sections up and down
 - **Item reordering** — move items within or across groups
-- **Touch & keyboard support**
+- **Touch & keyboard support** — by keyboard, focus a row's handle, press Enter or Space, move with
+  the arrows and press again to drop
 - **Visual drag overlay** — see what you are moving in real time
 
 ### Per-User Preferences
@@ -67,6 +68,12 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 - Each admin user has their own navigation layout
 - Preferences are stored in a dedicated Payload collection
 - Changes persist across sessions and devices
+- A change to the default nav (a new collection, for instance) is merged into each stored layout:
+  order, labels, visibility and the user's own groups and entries are kept, new entries are appended
+  and entries removed from the app disappear. An entry merely hidden from the user by permissions is
+  not removed from their layout. Nothing is deleted server-side; only *Reset* removes a stored
+  layout. Layouts saved with 0.19.1 or earlier keep removed entries, and show entries the user had
+  deleted again, until the user deletes them (again)
 - One-click reset to defaults
 - Collapsed groups are remembered per user
 
@@ -88,7 +95,9 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 
 - A search field at the top of the sidebar filters items by label — a sub-item label counts as a
   match for its parent, and a group left with nothing to show disappears
-- `Cmd+K` / `Ctrl+K` focuses it from anywhere in the admin, `Esc` clears and blurs it
+- `Cmd+K` / `Ctrl+K` focuses it from anywhere in the admin, opening the rail first if needed; `Esc`
+  clears and blurs it
+- Matches inside collapsed groups are shown while you search
 
 ### Visual Customization
 
@@ -104,9 +113,15 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 
 ### Permission-Aware
 
-- `GET /default-nav` and `GET /discover` compute the caller's permissions through
-  `getAccessResults()` and drop every entry — sub-items included — whose `href` points at an
-  `/admin/collections/<slug>` or `/admin/globals/<slug>` the user cannot read
+- `GET /default-nav`, `GET /discover`, `GET /badges` and `GET /preferences` compute the caller's
+  permissions through `getAccessResults()` and drop every entry — sub-items included — whose `href`
+  points at a collection or global (under your `routes.admin`) that the user cannot read, or that
+  `admin.hidden` hides from them
+- In a saved layout, entries for an `admin.group: false` entity are dropped too, unless your
+  `defaultNav` lists it. With a custom `routes.admin`, the `/admin/…` links saved by 0.19.1 are read
+  under it
+- A saved layout is only trimmed in the response: the stored row keeps those entries, saving puts
+  them back where they were, and they reappear with the right to see them
 - A group left with no visible item disappears with its items
 - Items pointing at custom routes, or at a slug that is not a registered collection or global, are
   left untouched
@@ -119,8 +134,8 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
   cookie. Anyone who is not an admin-panel user is sent to `admin.routes.unauthorized` instead of
   receiving the admin shell and the full client config
 - The preferences collection applies the same rule on its own REST route: every operation requires
-  the caller to belong to `userCollectionSlug`, so an account authenticated against another auth
-  collection (customers, members) is refused even when its numeric id matches an administrator's
+  the caller to belong to `config.admin.user`, so an account authenticated against another auth
+  collection (customers, members) is refused
 - When permission computation fails (a host access function that throws), every entry pointing at a
   registered collection or global is hidden instead of shown, and the failure is logged
 
@@ -130,8 +145,12 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 - **Collections** grouped by their `admin.group`, **globals** in a `Configuration` group, **custom
   views** in a `Views` group
 - **Smart icons** — 53 slug-to-icon mappings plus substring matching (fallback: `box`)
-- `admin.hidden: true` entities are skipped; `admin.custom.navHidden: true` ones are added hidden
+- `admin.hidden: true` and `admin.group: false` entities are skipped, and a function in
+  `admin.hidden` is evaluated for each user; `admin.custom.navHidden: true` ones are added hidden
   (`visible: false`) so users can re-enable them in the customizer
+- Discovery runs on the final config, so what later plugins register is listed too, and label
+  functions are called with the user's language
+- When the menu cannot be loaded, Payload's own navigation is shown instead
 
 ### i18n
 
@@ -178,23 +197,19 @@ yarn add @consilioweb/payload-admin-nav
 
 | Package | Version | Required |
 |---------|---------|----------|
-| `payload` | `^3.79.1` | Yes |
-| `@payloadcms/ui` | `^3.79.1` | Yes |
-| `@payloadcms/next` | `^3.79.1` | Yes |
-| `next` | `^15.4.11 \|\| ^16.0.0` | Yes |
-| `react` | `^19.0.0` | Yes |
-| `react-dom` | `^19.0.0` | Yes |
-| `@payloadcms/translations` | `^3.79.1` | Optional (i18n) |
+| `payload` | `^3.94.2` | Yes |
+| `@payloadcms/ui` | `^3.94.2` | Yes |
+| `@payloadcms/next` | `^3.94.2` | Yes |
+| `next` | `>=16.4.5 <17.0.0` | Yes |
+| `react` | `~19.0.9 \|\| ~19.1.10 \|\| ~19.2.9 \|\| ^19.3.1` | Yes |
+| `react-dom` | `~19.0.9 \|\| ~19.1.10 \|\| ~19.2.9 \|\| ^19.3.1` | Yes |
+| `@payloadcms/translations` | `^3.94.2` | Optional (i18n) |
 
-Any recent Payload 3 admin app already has all the required ones.
-
-> **Why `3.79.1` and not `3.0.0`?** Payload releases below `3.79.1` are affected by a
-> pre-authentication account takeover ([GHSA-hp5w-3hxx-vmwf]) and by an SQL injection. A
-> plugin peer range that still accepted them told npm those installs were fine, which they
-> are not. The `@payloadcms/*` packages ship in lockstep with `payload`, so they carry the
-> same floor.
-
-[GHSA-hp5w-3hxx-vmwf]: https://github.com/payloadcms/payload/security/advisories/GHSA-hp5w-3hxx-vmwf
+> **Why these floors?** The Node range is the one `payload@3.94.2` declares, the React range the one
+> `@payloadcms/ui@3.94.2` declares, and the `@payloadcms/*` packages ship in lockstep with `payload`.
+> The Next.js range is **stricter than Payload's**: Payload still accepts some Next.js 15 lines
+> (15.2 to 15.4), which this plugin drops by choice because critical security advisories cover them.
+> Keep your app on the latest releases.
 
 ### Next.js 16 + Turbopack
 
@@ -214,8 +229,6 @@ And list the `@consilioweb/*` packages in `transpilePackages` in `next.config.ts
 ```ts
 transpilePackages: ['@consilioweb/payload-admin-nav', /* ...other @consilioweb packages */],
 ```
-
-Next.js 15 needs no workaround.
 
 ## Quick Start
 
@@ -283,7 +296,7 @@ Auto-discovery will:
 - Add custom admin views to a `Views` group
 - Guess icons from 53 slug mappings and substring matches (`pages` → `file-text`, `users` → `users`,
   `media` → `image`, …), falling back to `box`
-- Skip collections and globals with `admin.hidden: true`, and add those with
+- Skip collections and globals with `admin.hidden: true` or `admin.group: false`, and add those with
   `admin.custom.navHidden: true` as hidden items
 
 `autoDiscoverNav()` is exported if you want to generate the base layout and change it. It takes the
@@ -312,8 +325,8 @@ adminNavPlugin({
   defaultNav: [],                           // Optional — auto-discovered if omitted
   afterNav: [],                             // Component paths rendered after the nav
   collectionSlug: 'admin-nav-preferences',  // Preferences collection slug
-  userCollectionSlug: 'users',              // User collection for the relationship
-  endpointBasePath: '/admin-nav',           // API endpoint prefix — keep the default
+  userCollectionSlug: undefined,            // Defaults to config.admin.user — leave unset
+  endpointBasePath: '/admin-nav',           // API endpoint prefix, under routes.api
   addCustomizerView: true,                  // Add the /admin/nav-customizer view
   navComponentPath: undefined,              // Override the AdminNav component path
   navFooterSlot: undefined,                 // Component path replacing the Customize button
@@ -328,19 +341,17 @@ adminNavPlugin({
 | `defaultNav` | `NavGroupConfig[]` | auto-discovered | Initial sidebar structure. When omitted, collections, globals and views are discovered from the Payload config |
 | `afterNav` | `string[]` | `[]` | Component paths appended to `admin.components.afterNavLinks` |
 | `collectionSlug` | `string` | `'admin-nav-preferences'` | Slug of the preferences collection |
-| `userCollectionSlug` | `string` | `'users'` | User collection targeted by the `user` relationship |
-| `endpointBasePath` | `string` | `'/admin-nav'` | Base path of the API endpoints. Keep the default — see the warning below |
+| `userCollectionSlug` | `string` | `config.admin.user` | Auth collection targeted by the `user` relationship. Leave it unset: any other value than `config.admin.user` closes the collection's REST route, logs a warning, and can make deleting an account of that collection fail |
+| `endpointBasePath` | `string` | `'/admin-nav'` | Base path of the API endpoints, under `routes.api` |
 | `addCustomizerView` | `boolean` | `true` | Register the Nav Customizer view at `/admin/nav-customizer` |
 | `navComponentPath` | `string` | `'@consilioweb/payload-admin-nav/client#AdminNav'` | Override the `beforeNavLinks` component path — useful for `file:` / `link:` installs, where webpack RSC resolution needs a local wrapper re-exporting `AdminNav` |
 | `navFooterSlot` | `string` | none | Payload component path rendered at the bottom of the nav, replacing the default *Customize* button |
 | `brand` | `AdminNavBrandConfig` | host identity | Sidebar header (logo + wordmark) |
 
-> **`endpointBasePath` only moves the server routes.** The bundled `AdminNav` fetches
-> `/api/admin-nav/default-nav` and `/api/admin-nav/badges` at those literal paths, and both it and
-> the customizer call `useNavPreferences()` with no argument, which defaults to `'/api/admin-nav'`.
-> Setting the option to anything else registers the endpoints elsewhere and the sidebar stops
-> loading. Change it only alongside your own nav component (`navComponentPath`) that fetches the
-> matching paths and passes the base to [`useNavPreferences(basePath)`](#usenavpreferences).
+The sidebar and the customizer call the endpoints under your `routes.api` (and Next's `basePath`),
+and link to pages under your `routes.admin`. `endpointBasePath` moves the endpoints and the bundled
+components follow. A nav component of your own (`navComponentPath`) receives the prefix as its
+`basePath` prop.
 
 ### `AdminNavBrandConfig`
 
@@ -470,7 +481,8 @@ interface NavChildConfig extends Omit<NavItemConfig, 'children'> {
 ```ts
 interface NavLayout {
   groups: NavGroupConfig[]  // Ordered list of groups
-  version: number           // Structural fingerprint used for preference migration
+  version: number           // Fingerprint of the default nav the layout was saved against
+  defaults?: Record<string, string> // Entries of that default, used to merge later changes
 }
 ```
 
@@ -488,6 +500,9 @@ const openTickets: NavBadgeFn = async (req) => {
   const { totalDocs } = await req.payload.count({
     collection: 'tickets',
     where: { status: { equals: 'open' } },
+    // Count what this user may read: the Local API skips access control by default.
+    overrideAccess: false,
+    req,
   })
   return totalDocs
 }
@@ -589,7 +604,8 @@ adminNavPlugin({
 ```
 
 The item and group editors include a **Multi-lang** toggle. When a label is already a
-`Record<string, string>`, the editor opens in multi-lang mode automatically.
+`Record<string, string>`, the editor opens in multi-lang mode automatically. It offers one field per
+admin language (plus any the label already carries), for sub-items too.
 
 ### Utilities
 
@@ -666,15 +682,14 @@ Object.keys(iconPaths).length       // 61
 
 ## API Endpoints
 
-All endpoints are prefixed with the configured `endpointBasePath` (default: `/admin-nav`, the only
-value the bundled client works with — see [`AdminNavPluginConfig`](#adminnavpluginconfig)) and are
-served under `/api`. Every one of them runs the same guard first: an unauthenticated request gets
+All endpoints are prefixed with the configured `endpointBasePath` (default: `/admin-nav`, see
+[`AdminNavPluginConfig`](#adminnavpluginconfig)) and are served under your `routes.api`. Every one of them runs the same guard first: an unauthenticated request gets
 `401`, and a request authenticated against a collection other than `config.admin.user` — or failing
 that collection's `access.admin` — gets `403`. Each is rate-limited per user.
 
 | Method | Path | Access | Rate limit | Description |
 |--------|------|--------|-----------|-------------|
-| `GET` | `/admin-nav/preferences` | admin user | 60 / min | Return the current user's stored `navLayout`, `version` and `collapsedGroups` (`navLayout: null` when the user never customized anything) |
+| `GET` | `/admin-nav/preferences` | admin user | 60 / min | Return the current user's stored `navLayout`, `version` and `collapsedGroups` (`navLayout: null` when the user never customized anything), plus, when there are any, `removed`: the recorded default entries the app no longer has |
 | `PATCH` | `/admin-nav/preferences` | admin user | 30 / min | Save the current user's layout |
 | `DELETE` | `/admin-nav/preferences` | admin user | 30 / min | Delete the stored layout and fall back to the default |
 | `GET` | `/admin-nav/default-nav` | admin user | 60 / min | Default nav (permission-filtered), nav version, `afterNav`, `basePath`, `hasBadges` (whether any badge resolver is declared), `navFooterSlot`, resolved `brand` |
@@ -701,7 +716,7 @@ by `NavItemEditor`.
 
 | Slug | Role | Access |
 |------|------|--------|
-| `admin-nav-preferences` (configurable) | One row per user: `user`, `navLayout` (JSON), `collapsedGroups` (JSON), `version` | Every operation requires the caller to belong to `userCollectionSlug`; `read` / `update` / `delete` are then restricted to the row whose `user` is the requester. `user` is set server-side and is not writable from a request. `navLayout` and `collapsedGroups` are validated on write with the same rules as the PATCH endpoint. Hidden from the admin UI (`admin.hidden: true`) |
+| `admin-nav-preferences` (configurable) | One row per user: `user`, `navLayout` (JSON), `collapsedGroups` (JSON), `version` | Every operation requires the caller to belong to `config.admin.user`; `read` / `update` / `delete` are then restricted to the row whose `user` is the requester. `user` is set server-side and is not writable from a request. `navLayout` and `collapsedGroups` are validated on write with the same rules as the PATCH endpoint. Hidden from the admin UI (`admin.hidden: true`) |
 
 ## Components and Hooks
 
@@ -764,26 +779,30 @@ function MyComponent() {
 | Property | Type | Description |
 |----------|------|-------------|
 | `layout` | `NavGroupConfig[]` | Current navigation layout (the user's, or the default one) |
-| `isLoaded` | `boolean` | Whether preferences have been fetched |
+| `isLoaded` | `boolean` | Whether there is something to render — also `true` on a cached or failed load |
+| `serverStatus` | `'loading' \| 'ready' \| 'error'` | Outcome of the last server read. Check for `'ready'` before offering to save |
 | `isSaving` | `boolean` | Whether a save or reset is in progress |
 | `isCustom` | `boolean` | Whether the layout differs from the default |
 | `save` | `(groups: NavGroupConfig[]) => Promise<boolean>` | Persist a layout. Returns `false` when nothing was written — including when the nav version could not be resolved |
 | `reset` | `() => Promise<boolean>` | Delete the stored layout and go back to the default |
 | `reload` | `() => Promise<void>` | Re-fetch preferences from the server |
-| `collapsedGroups` | `string[]` | IDs of the groups collapsed by this user |
+| `collapsedGroups` | `string[]` | IDs of the groups collapsed by this user. Empty: no choice yet, `defaultCollapsed` applies; `['']`: every group open |
 | `setCollapsedGroups` | `(groups: string[]) => void` | Update them (debounced save to the server) |
 
 `save()` and `reset()` return a boolean: check it before showing a success state.
 
-The hook takes two optional arguments — `useNavPreferences(basePath = '/api/admin-nav', ownerKey = null)`.
+The hook takes three optional arguments —
+`useNavPreferences(basePath = '/api/admin-nav', ownerKey = null, { revalidate = false })`.
 
-- `basePath` — the `/api`-prefixed base of the plugin endpoints. Pass it only if you changed
-  `endpointBasePath`, which also requires replacing the bundled nav component (see
+- `basePath` — the URL of the plugin endpoints, API route included. Pass it if you changed
+  `routes.api` or `endpointBasePath`, or set a Next `basePath` (see
   [`AdminNavPluginConfig`](#adminnavpluginconfig)).
 - `ownerKey` — the viewer the cache belongs to. Build it with `cacheOwnerKey(user)` from
   `useAuth()`; the bundled components already do. Left out, the hook caches nothing and fetches on
   every mount, because an unowned cache entry could not be refused to the next account signing in
   from the same tab.
+- `revalidate` — read the server on mount even when the cache is fresh. Set it for anything that
+  writes the layout back.
 
 ```tsx
 import { useAuth } from '@payloadcms/ui'
@@ -804,7 +823,8 @@ The hook uses a two-tier cache for instant rendering with no flash:
 
 On the server the module variables are always `null`, matching the client's initial state. After the
 first successful fetch both caches are populated, and a fetch is skipped entirely while the cache is
-younger than 60 seconds.
+younger than 60 seconds — except in the customizer, which always edits what the server just answered
+and disables *Save* when that read fails.
 
 Both tiers are stamped with the viewer they were filled for (`ownerKey`) and are neither read nor
 reused by anybody else. Neither tier is scoped to a Payload session — `sessionStorage` lives as long
@@ -882,14 +902,14 @@ import { NavCustomizerView } from '@consilioweb/payload-admin-nav/views'
 
 | | Version |
 |---|---|
-| **Node.js** | `^18.20.2 \|\| >=20.9.0` |
-| **Payload CMS** | `^3.79.1` |
-| **Next.js** | `^15.4.11 \|\| ^16.0.0` |
-| **React / React DOM** | `^19.0.0` |
+| **Node.js** | `^22.23.5 \|\| ^24.22.3 \|\| >=26.13.1` |
+| **Payload CMS** | `^3.94.2` |
+| **Next.js** | `>=16.4.5 <17.0.0` |
+| **React / React DOM** | `~19.0.9 \|\| ~19.1.10 \|\| ~19.2.9 \|\| ^19.3.1` |
 | **Database** | Any Payload-supported adapter (SQLite, PostgreSQL, MongoDB) |
 
-React 18, Next 14, Next 15.0–15.4.10 and Payload below `3.79.1` are no longer supported:
-installing on them raises an `ERESOLVE` / peer warning.
+Next.js 15 and earlier, React 18, Node 20 and earlier and Payload below `3.94.2` are not supported:
+installing on them raises an `ERESOLVE` or a peer / engine warning.
 
 ## Database and updates
 
@@ -902,13 +922,46 @@ your own collections.
 - **In production**, run `payload migrate:create` then `payload migrate` — never `push`. It is skipped
   as soon as `NODE_ENV=production`, and mixing a pushed schema with migrations makes Drizzle warn
   about data loss.
-- **Every release** states in its *Upgrading* section whether it changes the schema. To date none has.
+- **Every release** states in its *Upgrading* section whether it changes the schema.
 
 ## Upgrading
 
-**No schema change.** No migration to generate for any release of this plugin so far: the
-`admin-nav-preferences` collection has had the same four fields — `user`, `navLayout`,
-`collapsedGroups`, `version` — since `0.12.1`. Everything below is behaviour, access rules and data.
+The `admin-nav-preferences` collection has had the same four fields — `user`, `navLayout`,
+`collapsedGroups`, `version` — since `0.12.1`. The only schema change is the target of `user` for the
+installs described just below; everything else is behaviour, access rules and data.
+
+### 0.19.1 → 0.20.0
+
+**Higher version floors.** Upgrade the app first, then the plugin: Node `22.23.5` (or `24.22.3`,
+or `26.13.1`), `payload` and every `@payloadcms/*` package `3.94.2`, Next.js `16.4.5`, React `19.0.9`
+/ `19.1.10` / `19.2.9` / `19.3.1`. Next.js 15 is no longer accepted: move to Next.js 16 first.
+No schema change comes with the floors.
+
+**Custom `routes.admin`: nothing to do.** Menus saved by 0.19.1 hold `/admin/…` links; they are read
+under your admin route, and rewritten only when the user saves again.
+
+The preferences now belong to `config.admin.user` (they defaulted to `users`).
+
+The old target was `userCollectionSlug`, or `users` when you did not pass it.
+
+**Nothing to do** when that old target is your `admin.user` collection.
+
+**Action required** when it is not (`userCollectionSlug` unset with another admin collection, or set
+to a value that differs from it). The stored rows cannot be attributed to an account, so they are not
+migrated: users get the default navigation back.
+
+1. Remove `userCollectionSlug` from the plugin options if you pass it.
+2. Back up the database, then empty the preferences table (`admin_nav_preferences`, or the
+   `admin-nav-preferences` collection on MongoDB; adapt the name if you set `collectionSlug`)
+   **before** migrating: the migration would otherwise carry the old ids over to the new relation.
+3. SQLite / Postgres: run `payload migrate:create` then `payload migrate`, which repoints the
+   `user_id` foreign key to your admin collection. With `push` in development there is
+   nothing to run, but on SQLite the first start after the upgrade fails with
+   `index admin_nav_preferences_user_idx already exists`: start the app again.
+
+If you changed your availability from the sidebar and also have a `users` collection with an
+`availability` field, check those values: the change was sent to `users` instead of your admin
+collection.
 
 ### 0.17.x → 0.18.0
 
@@ -959,9 +1012,14 @@ npx admin-nav-audit-preferences --fix
 | `collapsed-invalid` | `collapsedGroups` holds non-strings or is over the cap | Keeps the valid entries |
 
 It runs through the host's own `payload` CLI, so it picks up your `.env` and your
-`payload.config.ts`. Pass `--collection=<slug>` if you renamed `preferencesSlug`, and
+`payload.config.ts`. Pass `--collection=<slug>` if you set `collectionSlug`, and
 `PAYLOAD_CONFIG_PATH` if your config is not where Payload's resolver looks. `npx
 admin-nav-audit-preferences --help` lists everything.
+
+Neither mode pushes a schema, runs `prodMigrations` or calls your `onInit`: apply your pending
+migrations first. The command exits with a non-zero status when it could not do its job. A collection
+passed to `--collection` must have the plugin's four fields (`user`, `navLayout`, `collapsedGroups`,
+`version`), otherwise it is refused.
 
 ## Migration from `@consilioweb/admin-nav`
 
@@ -991,34 +1049,42 @@ Then update your imports:
 
 ## Uninstall
 
+On SQLite and Postgres, removing the plugin is a **schema change**, not an optional cleanup: the
+preferences table stays behind without the hook that empties it, and deleting an account that has a
+row then fails. Do not drop the table by hand either: other tables of Payload reference it, and
+updates and deletions start failing. Let Payload generate the whole change.
+
+Back up the database, then:
+
 1. Remove the plugin from your `payload.config.ts`
-2. Uninstall the package:
+2. Uninstall the package and regenerate the importmap:
 
 ```bash
 pnpm remove @consilioweb/payload-admin-nav
+pnpm payload generate:importmap
 ```
 
-3. Regenerate the importmap:
+3. Update the database, the way your app already does it.
+
+**With migrations:**
 
 ```bash
-pnpm generate:importmap
+pnpm payload migrate:create remove_admin_nav
+# read the generated file, then
+pnpm payload migrate
 ```
 
-### Data cleanup (optional)
+On Postgres the generated migration can fail with
+`constraint "payload_locked_documents_rels_admin_nav_preferences_fk" ... does not exist`: the
+`DROP TABLE ... CASCADE` above it already removed that constraint. Change that line to
+`DROP CONSTRAINT IF EXISTS` and run `payload migrate` again.
 
-The `admin-nav-preferences` data stays in your database after uninstall. To remove it:
+**With the development schema push only** (SQLite, no migration files): start the app and accept the
+warning about deleting the preferences table. If that first start stops on
+`index payload_locked_documents_rels_order_idx already exists`, start it again.
 
-**SQLite:**
-```sql
-DROP TABLE IF EXISTS admin_nav_preferences;
-```
+**MongoDB** has no constraint to break; drop the collection if you do not want to keep the data:
 
-**PostgreSQL:**
-```sql
-DROP TABLE IF EXISTS "admin-nav-preferences" CASCADE;
-```
-
-**MongoDB:**
 ```js
 db.getCollection('admin-nav-preferences').drop()
 ```

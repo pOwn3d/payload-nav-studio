@@ -49,6 +49,8 @@ const NON_DND_CLIENT_FILES = [
   'dist/components/NavFooterSlot.js',
   'dist/hooks/useNavPreferences.js',
   'dist/hooks/usePluginTranslation.js',
+  'dist/hooks/useAdminRoutes.js',
+  'dist/hooks/useModalDialog.js',
 ]
 
 /** Client files produced by pass 3 (dnd-kit components, bundled). */
@@ -121,6 +123,8 @@ export default defineConfig([
       'src/components/NavFooterSlot.tsx',
       'src/hooks/useNavPreferences.ts',
       'src/hooks/usePluginTranslation.ts',
+      'src/hooks/useAdminRoutes.ts',
+      'src/hooks/useModalDialog.ts',
       'src/icons.ts',
       'src/utils.ts',
       // Imported by useNavPreferences to re-check the stored layout before it is
@@ -128,6 +132,7 @@ export default defineConfig([
       // entries import has to be an entry itself or the emitted relative import
       // points at a file that was never written.
       'src/utils/navLayoutValidation.ts',
+      'src/utils/mergeNavLayout.ts',
       'src/types.ts',
       'src/translations/keys.ts',
       'src/translations/en.ts',
@@ -150,7 +155,9 @@ export default defineConfig([
       'components/SortableGroup': 'src/components/SortableGroup.tsx',
       'components/SortableItem': 'src/components/SortableItem.tsx',
     },
-    external: baseExternals, // @dnd-kit NOT in externals → gets bundled
+    // @dnd-kit NOT in externals → gets bundled. The hooks stay imports: they hold
+    // module state (the nav cache), which must exist once for all components.
+    external: [...baseExternals, /^\.\.\/hooks\//],
     noExternal: ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities', '@dnd-kit/accessibility'],
     bundle: true,
     onSuccess: async () => {

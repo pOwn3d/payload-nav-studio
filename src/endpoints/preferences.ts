@@ -6,6 +6,10 @@ import {
   validateCollapsedGroups,
   validateNavLayout,
 } from '../utils/navLayoutValidation.js'
+import { followAdminRoute, listRemovedEntries } from '../utils/mergeNavLayout.js'
+import { createNavAccess, restoreUnseenEntries, trimStoredLayout } from '../utils/navPermissions.js'
+import { adminRouteOf } from '../utils.js'
+import type { NavGroupConfig, NavLayout, NavSource } from '../types.js'
 
 /**
  * Read the JSON body without ever buffering more than `MAX_BODY_BYTES`.
@@ -98,6 +102,12 @@ async function readBoundedJsonBody(
   }
 }
 
+/*
+ * The Local API calls below pass `overrideAccess: true`: each handler has already authorized the
+ * request (`requireAdmin`) and scopes the query to its own user. Stated rather than inherited from
+ * Payload's default.
+ */
+
 /** Extract user ID from request (works with object or primitive) */
 function getUserId(req: { user?: unknown }): string | number {
   if (!req.user) return ''
@@ -105,11 +115,35 @@ function getUserId(req: { user?: unknown }): string | number {
   return req.user as string | number
 }
 
+const resolveNavSource = (
+  req: PayloadRequest,
+  navSource?: NavSource,
+): NavGroupConfig[] | undefined =>
+  typeof navSource === 'function' ? navSource(req) : navSource
+
+/** A stored layout as this app and this user read it. The row is not touched. */
+async function readStoredLayout(
+  req: PayloadRequest,
+  navLayout: unknown,
+  defaultNav: NavGroupConfig[] | undefined,
+) {
+  const followed = followAdminRoute(navLayout, adminRouteOf(req.payload.config), defaultNav ?? [])
+  return { followed, access: await createNavAccess(req, defaultNav) }
+}
+
 /**
  * GET handler — retrieve current user's nav preferences.
- * Returns the navLayout or null if no custom layout is saved.
+ * Returns the navLayout or null if no custom layout is saved, without what this
+ * user may no longer see. The row itself is not touched.
+ *
+ * `removed`, sent only when not empty, lists the entries of `navLayout.defaults` that are gone from
+ * `defaultNav`, the unfiltered one. It only ever names keys the row already
+ * holds. Without `defaultNav` nothing is reported as removed.
  */
-export function createGetPreferencesHandler(collectionSlug: string): PayloadHandler {
+export function createGetPreferencesHandler(
+  collectionSlug: string,
+  navSource?: NavSource,
+): PayloadHandler {
   return async (req) => {
     // Authenticated is not enough: these endpoints are admin-panel only.
     const denied = await requireAdmin(req)
@@ -122,16 +156,27 @@ export function createGetPreferencesHandler(collectionSlug: string): PayloadHand
     try {
       const result = await req.payload.find({
         collection: collectionSlug as any,
+        overrideAccess: true,
         where: { user: { equals: userId } },
         limit: 1,
         depth: 0,
       })
 
       const doc = result.docs[0] as Record<string, unknown> | undefined
+      const defaultNav = resolveNavSource(req, navSource)
+      let navLayout: unknown = null
+      if (doc?.navLayout) {
+        const { followed, access } = await readStoredLayout(req, doc.navLayout, defaultNav)
+        navLayout = trimStoredLayout(followed, access)
+      }
+      const removed = defaultNav
+        ? listRemovedEntries((navLayout as { defaults?: unknown } | null)?.defaults, defaultNav)
+        : []
       return Response.json({
-        navLayout: doc?.navLayout ?? null,
+        navLayout,
         version: doc?.version ?? null,
         collapsedGroups: (doc?.collapsedGroups as string[] | undefined) ?? [],
+        ...(removed.length > 0 && { removed }),
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Internal server error'
@@ -145,7 +190,10 @@ export function createGetPreferencesHandler(collectionSlug: string): PayloadHand
  * PATCH handler — save/update current user's nav preferences.
  * Expects JSON body: { navLayout: NavLayout }
  */
-export function createSavePreferencesHandler(collectionSlug: string): PayloadHandler {
+export function createSavePreferencesHandler(
+  collectionSlug: string,
+  navSource?: NavSource,
+): PayloadHandler {
   return async (req) => {
     const denied = await requireAdmin(req)
     if (denied) return denied
@@ -186,6 +234,7 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
       // Check if user already has preferences
       const existing = await req.payload.find({
         collection: collectionSlug as any,
+        overrideAccess: true,
         where: { user: { equals: userId } },
         limit: 1,
         depth: 0,
@@ -196,7 +245,17 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
       // Build the update data — only include provided fields
       const updateData: Record<string, unknown> = {}
       if (navLayout && typeof navLayout === 'object') {
+        // What this user was not shown is not theirs to remove by saving.
         updateData.navLayout = navLayout
+        if (existingDoc?.navLayout && Array.isArray((navLayout as { groups?: unknown }).groups)) {
+          const defaultNav = resolveNavSource(req, navSource)
+          const { followed, access } = await readStoredLayout(req, existingDoc.navLayout, defaultNav)
+          updateData.navLayout = restoreUnseenEntries(
+            followed,
+            navLayout as unknown as NavLayout,
+            access,
+          )
+        }
         // `|| 1` also rewrote a legitimate version 0 (the nav fingerprint is an
         // unsigned djb2 hash, so 0 is a valid value) into 1, which the client
         // then reads back as a version mismatch and wipes the layout.
@@ -212,6 +271,7 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
         // Update existing
         await req.payload.update({
           collection: collectionSlug as any,
+          overrideAccess: true,
           id: existingDoc.id as string | number,
           data: updateData as any,
         })
@@ -219,6 +279,7 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
         // Create new
         await req.payload.create({
           collection: collectionSlug as any,
+          overrideAccess: true,
           data: {
             user: userId,
             ...updateData,
@@ -250,6 +311,7 @@ export function createResetPreferencesHandler(collectionSlug: string): PayloadHa
     try {
       const existing = await req.payload.find({
         collection: collectionSlug as any,
+        overrideAccess: true,
         where: { user: { equals: userId } },
         limit: 1,
         depth: 0,
@@ -260,6 +322,7 @@ export function createResetPreferencesHandler(collectionSlug: string): PayloadHa
       if (existingDoc) {
         await req.payload.delete({
           collection: collectionSlug as any,
+          overrideAccess: true,
           id: existingDoc.id as string | number,
         })
       }

@@ -20,7 +20,8 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
 import { useAuth } from '@payloadcms/ui'
-import { cacheOwnerKey, useNavPreferences, DEFAULT_BASE_PATH } from '../hooks/useNavPreferences.js'
+import { cacheOwnerKey, useNavPreferences } from '../hooks/useNavPreferences.js'
+import { useAdminRoutes } from '../hooks/useAdminRoutes.js'
 import { SortableGroup } from './SortableGroup.js'
 import { SortableItem } from './SortableItem.js'
 import { GroupEditor } from './GroupEditor.js'
@@ -47,6 +48,13 @@ function cloneGroups(groups: NavGroupConfig[]): NavGroupConfig[] {
  * nests unchecked children crashes the sidebar (`item.icon.startsWith('#')`),
  * and an unsafe href would only be rejected later, on save.
  */
+/** `id`, or `id-2`, `id-3`… when it is already used. */
+function uniqueId(id: string, taken: ReadonlySet<string>): string {
+  let candidate = id
+  for (let n = 2; taken.has(candidate); n++) candidate = `${id}-${n}`
+  return candidate
+}
+
 function isValidNavEntry(value: unknown, depth: number): boolean {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const entry = value as Partial<NavItemConfig>
@@ -147,13 +155,17 @@ function navReducer(state: NavState, action: NavAction): NavState {
  * editing labels/icons/URLs, creating new groups/items.
  * Features: undo/redo, search/filter, import/export, bulk show/hide.
  */
-export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BASE_PATH }) => {
+export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpointsPath }) => {
+  const { adminHref, endpoints: basePath } = useAdminRoutes(endpointsPath)
   const { t, i18n } = usePluginTranslation()
   // Same viewer-scoped cache as the sidebar — see AdminNav.
   const { user } = useAuth()
-  const { layout, isLoaded, isSaving, isCustom, save, reset } = useNavPreferences(
+  // The editor writes back everything it shows, so it only ever starts from
+  // what the server just answered, never from the tab cache.
+  const { layout, serverStatus, isSaving, isCustom, save, reset } = useNavPreferences(
     basePath,
     cacheOwnerKey(user),
+    { revalidate: true },
   )
   const [navState, dispatch] = useReducer(navReducer, initialNavState)
   const { groups, undoStack, redoStack } = navState
@@ -208,6 +220,9 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
     const handler = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey
       if (!isMod || e.key.toLowerCase() !== 'z') return
+      // A field has its own undo, and the menu behind a dialog is out of reach.
+      const target = e.target as Element
+      if (target.closest?.('input, textarea, select, [contenteditable], [role="dialog"]')) return
 
       e.preventDefault()
       if (e.shiftKey) {
@@ -244,11 +259,11 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
 
   // Initialize groups from loaded layout
   React.useEffect(() => {
-    if (isLoaded && layout.length > 0 && !initialized) {
+    if (serverStatus === 'ready' && layout.length > 0 && !initialized) {
       dispatch({ type: 'INIT', groups: cloneGroups(layout) })
       setInitialized(true)
     }
-  }, [isLoaded, layout, initialized])
+  }, [serverStatus, layout, initialized])
 
   // ── beforeunload guard ──
   useEffect(() => {
@@ -296,9 +311,17 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
       // Find new items and merge them into existing or new groups
       let addedCount = 0
       const newGroups = cloneGroups(groups)
+      // An entry whose URL was edited keeps its id: the one found again needs another.
+      const itemIds = new Set(groups.flatMap((g) => g.items.map((item) => item.id)))
 
       for (const dGroup of discoveredGroups) {
-        const newItems = dGroup.items.filter((item) => !existingHrefs.has(item.href))
+        const newItems = dGroup.items
+          .filter((item) => !existingHrefs.has(item.href))
+          .map((item) => {
+            const id = uniqueId(item.id, itemIds)
+            itemIds.add(id)
+            return { ...item, id }
+          })
         if (newItems.length === 0) continue
 
         // Try to find an existing group with same id
@@ -378,6 +401,7 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
   )
 
   // Custom collision detection: groups only collide with groups, items with items
+  // and with empty groups, which have no item to drop on.
   const collisionDetection: CollisionDetection = useCallback((args) => {
     const activeId = args.active.id as string
 
@@ -391,8 +415,15 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
       }
     }
 
-    return closestCenter(args)
-  }, [])
+    const emptyGroups = new Set(groups.filter((g) => g.items.length === 0).map((g) => `group-${g.id}`))
+    return closestCenter({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((container) => {
+        const id = container.id as string
+        return !id.startsWith('group-') || emptyGroups.has(id)
+      }),
+    })
+  }, [groups])
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     setActiveId(event.active.id as string)
@@ -418,6 +449,20 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
         if (oldIndex === -1 || newIndex === -1) return prev
         return arrayMove(prev, oldIndex, newIndex)
       })
+      return
+    }
+
+    // Item dropped on an empty group
+    if (activeStr.startsWith('item-') && overStr.startsWith('group-')) {
+      const { groupId, item } = (active.data?.current ?? {}) as { groupId?: string; item?: NavItemConfig }
+      const toGroupId = overStr.replace('group-', '')
+      if (!groupId || !item || groupId === toGroupId) return
+
+      setGroupsWithUndo((prev) => prev.map((g) => {
+        if (g.id === groupId) return { ...g, items: g.items.filter((i) => i.id !== item.id) }
+        if (g.id === toGroupId) return { ...g, items: [...g.items, item] }
+        return g
+      }))
       return
     }
 
@@ -480,16 +525,15 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
 
   const saveEditedGroup = useCallback((group: NavGroupConfig) => {
     setGroupsWithUndo((prev) => {
-      const exists = prev.find((g) => g.id === group.id)
-      if (exists) {
+      if (editingGroup) {
         return prev.map((g) => g.id === group.id ? { ...g, title: group.title, defaultCollapsed: group.defaultCollapsed } : g)
       }
-      // New group
-      return [...prev, group]
+      // New group: a name already taken must not overwrite the group holding it.
+      return [...prev, { ...group, id: uniqueId(group.id, new Set(prev.map((g) => g.id))) }]
     })
     setEditingGroup(null)
     setIsCreatingGroup(false)
-  }, [setGroupsWithUndo])
+  }, [editingGroup, setGroupsWithUndo])
 
   // ── Item actions ──
 
@@ -572,10 +616,31 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
 
   // ── Render ──
 
-  if (!isLoaded) {
+  if (serverStatus === 'loading') {
     return (
       <div className="admin-nav-customizer">
         <p className="admin-nav-customizer__no-results">{t('plugin-admin-nav:loading')}</p>
+      </div>
+    )
+  }
+
+  if (serverStatus === 'error') {
+    return (
+      <div className="admin-nav-customizer">
+        <div className="admin-nav-customizer__header">
+          <h1 className="admin-nav-customizer__title">{t('plugin-admin-nav:customizeTitle')}</h1>
+          <div className="admin-nav-customizer__actions">
+            <button type="button" className="admin-nav-btn--primary" disabled>
+              {t('plugin-admin-nav:save')}
+            </button>
+          </div>
+        </div>
+        <p
+          className="admin-nav-customizer__no-results admin-nav-customizer__no-results--error"
+          role="alert"
+        >
+          {t('plugin-admin-nav:loadError')}
+        </p>
       </div>
     )
   }
@@ -804,7 +869,7 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
         <NavItemEditor
           item={{
             id: crypto.randomUUID(),
-            href: '/admin/',
+            href: adminHref('/'),
             label: t('plugin-admin-nav:newLink'),
             icon: 'file-text',
             visible: true,
@@ -814,8 +879,8 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
         />
       )}
 
-      {/* Toast */}
-      <div className={[
+      {/* Toast: a live region, present before it has anything to say. */}
+      <div role="status" className={[
         'admin-nav-toast',
         toast.visible && 'admin-nav-toast--visible',
         toast.isError ? 'admin-nav-toast--error' : 'admin-nav-toast--success',

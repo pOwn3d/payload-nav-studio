@@ -1,4 +1,4 @@
-import type { NavGroupConfig, NavItemConfig } from './types.js'
+import type { LocalizedString, NavGroupConfig, NavItemConfig } from './types.js'
 
 /**
  * Check if a label is a multi-language record.
@@ -23,9 +23,31 @@ export function resolveLabel(
 }
 
 /**
+ * Languages an editor offers for a label: the admin's (`languageOptions`), the
+ * current one, and any the label already carries.
+ */
+export function labelLanguages(
+  options: ReadonlyArray<{ value: string }> | undefined,
+  current: string,
+  label: LocalizedString,
+): string[] {
+  const codes = (options ?? []).map((option) => option.value)
+  return [...new Set([...codes, current, ...(isMultiLang(label) ? Object.keys(label) : [])])]
+}
+
+/** Trim a label; a per-language record loses its empty entries, `''` when none is left. */
+export function trimLabel(label: LocalizedString): LocalizedString {
+  if (!isMultiLang(label)) return label.trim()
+  const kept = Object.entries(label)
+    .map(([lang, value]) => [lang, value.trim()] as const)
+    .filter(([, value]) => value)
+  return kept.length > 0 ? Object.fromEntries(kept) : ''
+}
+
+/**
  * Compute a numeric fingerprint from a nav structure.
  * Used to detect when the defaultNav config has changed so that
- * stale per-user preferences can be automatically reset.
+ * stored layouts can be merged with it.
  *
  * The fingerprint is a simple djb2 hash of the serialized group/item IDs and hrefs.
  * It is intentionally NOT a cryptographic hash — just a fast structural signature.
@@ -85,6 +107,15 @@ export function dedupeNavItems(groups: NavGroupConfig[]): NavGroupConfig[] {
   }
 
   return result
+}
+
+/** `routes.admin` without its trailing slash: `''` when the admin sits at the root. */
+export function adminRouteOf(config: { routes?: { admin?: string } }): string {
+  const route = config.routes?.admin ?? '/admin'
+  // A loop, not a regular expression: `/\/+$/` backtracks on long runs of slashes.
+  let end = route.length
+  while (end > 0 && route[end - 1] === '/') end--
+  return route.slice(0, end)
 }
 
 /** Link protocols that must never appear in a nav href. */

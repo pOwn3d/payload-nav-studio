@@ -1,4 +1,4 @@
-import type { CollectionConfig, PayloadRequest } from 'payload'
+import type { CollectionBeforeDeleteHook, CollectionConfig, PayloadRequest } from 'payload'
 import {
   validateCollapsedGroups,
   validateNavLayout,
@@ -14,8 +14,13 @@ import {
  * `requireAdmin`, which compares `user.collection`; the collection never had the
  * equivalent, so the REST route was a way around both the access rules and the
  * payload validation.
+ *
+ * The stored owner is a bare id, so it only names the requester when their
+ * collection is both the relation target and the admin one (`admin.user`).
  */
 function isOwnerCollection(req: PayloadRequest, userCollectionSlug: string): boolean {
+  const adminUserSlug = req.payload?.config?.admin?.user
+  if (adminUserSlug && adminUserSlug !== userCollectionSlug) return false
   return Boolean(req.user) && req.user?.collection === userCollectionSlug
 }
 
@@ -68,6 +73,26 @@ function validateOnChange(
 }
 
 /**
+ * `beforeDelete` hook for the user collection: remove the account's preferences first.
+ *
+ * `user` is required, so its column is `NOT NULL`, while the SQL adapters declare
+ * every relationship `ON DELETE SET NULL`: the database refuses to delete an
+ * account that still has a row. Passing `req` keeps both deletions in the same
+ * transaction.
+ */
+export function deletePreferencesOfUser(preferencesSlug: string): CollectionBeforeDeleteHook {
+  return async ({ id, req }) => {
+    await req.payload.delete({
+      collection: preferencesSlug as never,
+      where: { user: { equals: id } },
+      depth: 0,
+      overrideAccess: true,
+      req,
+    })
+  }
+}
+
+/**
  * Creates the AdminNavPreferences collection.
  * Stores per-user navigation layout customizations.
  */
@@ -96,6 +121,8 @@ export function createAdminNavPreferencesCollection(
     admin: {
       hidden: true,
     },
+    // One row per user, overwritten in place. Stated so that no default can add a versions table.
+    versions: false,
     access: {
       // Users can only read their own preferences
       read: ownDocumentOnly,

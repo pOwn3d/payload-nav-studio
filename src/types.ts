@@ -1,5 +1,10 @@
+import type { PayloadRequest } from 'payload'
+
 /** Localizable string — plain string or per-language record */
 export type LocalizedString = string | Record<string, string>
+
+/** The default nav, or how to get it once the final Payload config exists. */
+export type NavSource = NavGroupConfig[] | ((req: PayloadRequest) => NavGroupConfig[])
 
 /**
  * Badge resolver — async function called server-side to compute a live
@@ -73,8 +78,10 @@ export interface NavGroupConfig {
 export interface NavLayout {
   /** Ordered list of navigation groups */
   groups: NavGroupConfig[]
-  /** Schema version for future migrations */
+  /** Fingerprint of the default nav the layout was saved against */
   version: number
+  /** Entries of that default (key → href), used to merge later changes */
+  defaults?: Record<string, string>
 }
 
 /**
@@ -125,7 +132,10 @@ export interface AdminNavPluginConfig {
   afterNav?: string[]
   /** Collection slug for preferences storage (default: 'admin-nav-preferences') */
   collectionSlug?: string
-  /** User collection slug to create the relationship (default: 'users') */
+  /**
+   * Auth collection that owns the preferences. Leave it unset: it defaults to
+   * `admin.user`, the only collection the plugin serves.
+   */
   userCollectionSlug?: string
   /** Base path for API endpoints (default: '/admin-nav') */
   endpointBasePath?: string

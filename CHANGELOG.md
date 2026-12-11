@@ -5,6 +5,63 @@ All notable changes to `@consilioweb/payload-admin-nav` will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-11
+
+### Changed
+
+- **Higher version floors, Next.js 15 dropped.** `payload` and `@payloadcms/*` `^3.94.2` (was
+  `^3.79.1`), `next` `>=16.4.5 <17.0.0` (was `^15.4.11 || ^16.0.0`), `react` / `react-dom`
+  `~19.0.9 || ~19.1.10 || ~19.2.9 || ^19.3.1` (was `^19.0.0`), Node
+  `^22.23.5 || ^24.22.3 || >=26.13.1` (was `^18.20.2 || >=20.9.0`). These ranges are stricter than
+  Payload's own: `@payloadcms/next` and `@payloadcms/ui` 3.94.2 still accept some Next.js 15 lines
+  (15.2 to 15.4). This plugin drops them by choice, because critical security advisories cover them.
+  No schema change from this.
+- Prepared for the next Payload major on two points, with no effect on 3.x: the preferences
+  endpoints state `overrideAccess: true` and the collection states `versions: false`.
+- **Preferences belong to `config.admin.user`.** `userCollectionSlug` now defaults to it instead of
+  `users`, and the sidebar's availability menu updates the logged-in account's own collection.
+  Installs where the old target (`userCollectionSlug`, or `users` when it was not passed) differs
+  from `config.admin.user` must empty the stored preferences and migrate: see *Upgrading* in the
+  README.
+- **A change to the default nav no longer resets stored layouts.** It is merged into them: the user's
+  order, labels, visibility, own groups and own entries are kept, new entries are appended, entries
+  removed from the app disappear (not those merely hidden by permissions: `GET preferences` reports
+  `removed`, computed on the whole default). `resolveLayout` no longer returns `discardStored`. No schema change.
+
+### Fixed
+
+- The editor works from the keyboard without losing input: the row buttons answer Enter and Space
+  (dragging by keyboard now starts from the handle), Ctrl+Z stays in text fields, Escape closes the
+  innermost panel, dialogs keep the focus and give it back, results are announced, an entry can be
+  dropped on an empty group, identifiers stay unique, and sidebar group titles meet 4.5:1.
+- Changing the availability no longer signs the user out of the panel; a `defaultCollapsed` group can
+  be opened and stays open; the sidebar updates as soon as the editor saves or resets; "Jump to" also
+  searches collapsed groups, and ⌘K / Ctrl+K opens the rail to reach it. `collapsedGroups` holds `""`
+  when the user opened every group.
+- The sidebar no longer ends up empty or partial: Payload's own navigation shows when the menu cannot
+  be loaded; `routes.api`, `routes.admin` and Next's `basePath` are followed; label functions are
+  rendered; collections added by later plugins are listed; "Browse by folder" stays visible; an icon
+  named after an `Object` property no longer breaks it. Auto-discovered labels are now Payload's own
+  (usually plural: "Legacies" rather than "Legacy").
+- The navigation applies the same visibility rules everywhere: under a custom `routes.admin`, in
+  saved layouts (the stored row is left as it is on read), and for `admin.hidden` functions and
+  `admin.group: false` (a saved entry for such an entity shows only if your `defaultNav` lists it).
+  Auto-discovered links follow `routes.admin`, and so do the `/admin/…` links of menus saved by
+  0.19.1.
+- The README badge example now counts with the request's own access.
+- Deleting a user who has navigation preferences now works on SQLite and Postgres.
+- The uninstall steps of the README now go through Payload's migrations, and name the right
+  `collectionSlug` option.
+- `admin-nav-audit-preferences` now runs through `npx` and `node_modules/.bin`, leaves the database
+  schema alone, checks the fields of the collection named by `--collection`, and exits non-zero on
+  errors.
+- Collapsed groups saved without a custom layout are no longer dropped on the next load.
+- The customizer no longer saves over data it did not load: it reads the server before editing, even
+  with a fresh tab cache, and disables *Save* with a message when that read fails.
+  `useNavPreferences` gains `serverStatus` and a `revalidate` option.
+- Per-language sub-item labels are no longer turned into a single string, and the editors offer every
+  admin language.
+
 ## [0.19.1] - 2026-09-29
 
 Maintenance release. No change to the plugin's runtime code, options or schema: nothing to migrate.
@@ -363,6 +420,7 @@ Admin-only endpoints, permission filtering that actually runs, a white-label sid
 - `useNavPreferences` React hook
 - TypeScript strict mode, full type exports
 
+[0.20.0]: https://github.com/pOwn3d/payload-nav-studio/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/pOwn3d/payload-nav-studio/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/pOwn3d/payload-nav-studio/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/pOwn3d/payload-nav-studio/compare/v0.17.0...v0.18.0

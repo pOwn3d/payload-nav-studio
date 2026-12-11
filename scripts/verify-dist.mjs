@@ -8,7 +8,7 @@
  * This runs after `build` (and before `publish`) and fails loudly instead.
  */
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
 /** Files that MUST start with the "use client" directive. */
 const MUST_HAVE_DIRECTIVE = [
@@ -26,6 +26,8 @@ const MUST_HAVE_DIRECTIVE = [
   'dist/components/SortableItem.js',
   'dist/hooks/useNavPreferences.js',
   'dist/hooks/usePluginTranslation.js',
+  'dist/hooks/useAdminRoutes.js',
+  'dist/hooks/useModalDialog.js',
   'dist/views/NavCustomizerViewClient.js',
 ]
 
@@ -88,6 +90,17 @@ for (const entry of ENTRYPOINTS) {
     const file = `dist/${entry}.${ext}`
     if (existsSync(file)) errors.push(`unexpected CJS artifact: ${file}`)
   }
+}
+
+// The nav cache and its subscribers live in module variables: a second copy of
+// the hook, inlined by a bundling pass, would never hear about a save.
+const HOOK = 'dist/hooks/useNavPreferences.js'
+const copies = readdirSync('dist', { recursive: true })
+  .map((file) => `dist/${String(file).replaceAll('\\', '/')}`)
+  .filter((file) => file.endsWith('.js'))
+  .filter((file) => /function useNavPreferences\b/.test(readFileSync(file, 'utf-8')))
+if (copies.length !== 1 || copies[0] !== HOOK) {
+  errors.push(`useNavPreferences must be defined in ${HOOK} only, found in: ${copies.join(', ')}`)
 }
 
 if (errors.length > 0) {

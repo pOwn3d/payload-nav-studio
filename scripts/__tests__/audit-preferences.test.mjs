@@ -72,12 +72,17 @@ describe('collection discovery', () => {
     expect(findPreferencesCollection({ collections: [preferences, twin] })).toBeNull()
   })
 
-  it('honours an explicit slug over the signature', () => {
-    const decoy = { slug: 'legacy-prefs', fields: [{ name: 'user', relationTo: 'admins' }] }
-    expect(findPreferencesCollection({ collections: [preferences, decoy] }, 'legacy-prefs')).toEqual({
-      ownerSlug: 'admins',
-      slug: 'legacy-prefs',
+  it('lets an explicit slug choose between two matching collections', () => {
+    const twin = { ...preferences, slug: 'twin' }
+    expect(findPreferencesCollection({ collections: [preferences, twin] }, 'twin')).toEqual({
+      ownerSlug: 'users',
+      slug: 'twin',
     })
+  })
+
+  it('refuses an explicit slug that lacks the characteristic fields', () => {
+    const orders = { slug: 'orders', fields: [{ name: 'user', relationTo: 'users' }] }
+    expect(findPreferencesCollection({ collections: [preferences, orders] }, 'orders')).toBeNull()
   })
 
   it('reports a polymorphic relationship as unusable rather than picking one target', () => {

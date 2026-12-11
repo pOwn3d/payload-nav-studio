@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@payloadcms/ui'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
+import { useAdminRoutes } from '../hooks/useAdminRoutes.js'
 
 type Availability = 'available' | 'busy' | 'away' | 'offline'
 
@@ -23,18 +24,20 @@ function isAvailability(v: unknown): v is Availability {
  *
  * Reads the user from `useAuth()`. If `user.availability` is set, displays
  * a colored dot + label and lets the user change it via a popover. The
- * change is PATCHed to `/api/{userCollectionSlug}/${user.id}` with
- * `{ availability: newValue }`.
+ * change is PATCHed to `{routes.api}/{collection}/${user.id}` with
+ * `{ availability: newValue }`, `collection` being the one the logged-in account
+ * belongs to unless `userCollectionSlug` is passed.
  *
  * If `availability` is missing on the user object, only the name + avatar
  * are rendered (no status row, no popover).
  */
 export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: boolean }> = ({
-  userCollectionSlug = 'users',
+  userCollectionSlug,
   compact = false,
 }) => {
-  const { user, setUser } = useAuth<{
+  const { user, fetchFullUser } = useAuth<{
     id: string | number
+    collection?: string
     email?: string
     name?: string
     firstName?: string
@@ -43,6 +46,7 @@ export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: b
     [k: string]: unknown
   }>()
   const { t } = usePluginTranslation()
+  const { apiURL } = useAdminRoutes()
 
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -84,18 +88,21 @@ export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: b
   const rawAvail = user.availability
   const availability: Availability | null = isAvailability(rawAvail) ? rawAvail : null
 
+  const targetCollection = userCollectionSlug ?? user.collection
+
   async function setAvailability(next: Availability) {
-    if (!user) return
+    if (!user || !targetCollection) return
     setSaving(true)
     try {
-      const res = await fetch(`/api/${userCollectionSlug}/${user.id}`, {
+      const res = await fetch(apiURL(`/${targetCollection}/${user.id}`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ availability: next }),
       })
       if (res.ok) {
-        // Optimistic local update via setUser to keep useAuth state in sync
-        setUser({ ...user, availability: next } as never)
+        // Reload the account: `setUser` takes a whole auth response, and logs
+        // the user out when handed a bare user.
+        await fetchFullUser()
       }
     } catch {
       // Silent fail — UI will re-sync on next auth refresh
@@ -106,7 +113,7 @@ export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: b
   }
 
   const statuses: Availability[] = ['available', 'busy', 'away', 'offline']
-  const canOpen = availability !== null
+  const canOpen = availability !== null && Boolean(targetCollection)
 
   return (
     <div className={`admin-nav__user${compact ? ' admin-nav__user--compact' : ''}`} ref={wrapRef}>

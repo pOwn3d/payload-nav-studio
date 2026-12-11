@@ -26,6 +26,7 @@ export const en = {
 
     // Titles
     editItem: 'Edit item',
+    move: 'Move',
     editGroup: 'Edit group',
     newGroup: 'New group',
     customizeTitle: 'Customize navigation',
@@ -35,6 +36,8 @@ export const en = {
     saving: 'Saving…',
     savedSuccess: 'Navigation saved!',
     saveError: 'Error saving navigation',
+    loadError:
+      'Your navigation could not be loaded, so saving is disabled. Reload the page to try again.',
     resetSuccess: 'Navigation reset',
     resetError: 'Error resetting navigation',
     dndHint:

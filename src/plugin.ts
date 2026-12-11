@@ -30,10 +30,13 @@
  *   })
  */
 
-import type { Config, Plugin } from 'payload'
+import type { Config, PayloadRequest, Plugin, SanitizedCollectionConfig } from 'payload'
 import { deepMergeSimple } from 'payload/shared'
 import type { AdminNavBrandConfig, AdminNavPluginConfig, NavGroupConfig } from './types.js'
-import { createAdminNavPreferencesCollection } from './collections/AdminNavPreferences.js'
+import {
+  createAdminNavPreferencesCollection,
+  deletePreferencesOfUser,
+} from './collections/AdminNavPreferences.js'
 import {
   createGetPreferencesHandler,
   createSavePreferencesHandler,
@@ -46,6 +49,7 @@ import { rateLimit, rateLimitResponse } from './utils/rateLimiter.js'
 import { requireAdmin } from './utils/requireAdmin.js'
 import { filterNavByPermissions } from './utils/navPermissions.js'
 import { computeNavFingerprint, dedupeNavItems } from './utils.js'
+import { resolveNavLabels } from './utils/resolveNavLabels.js'
 
 /** Resolved branding shipped to the client by `/default-nav`. */
 interface ResolvedBrand {
@@ -122,19 +126,40 @@ export const adminNavPlugin =
     const config = { ...incomingConfig }
     const safeConfig = pluginConfig ?? {}
     const collectionSlug = safeConfig.collectionSlug ?? 'admin-nav-preferences'
-    const userCollectionSlug = safeConfig.userCollectionSlug ?? 'users'
+    // Same resolution as Payload's own sanitization, which runs after plugins:
+    // `admin.user`, else the first auth collection, else the built-in `users`.
+    const adminUserSlug =
+      incomingConfig.admin?.user ??
+      incomingConfig.collections?.find((collection) => Boolean(collection.auth))?.slug ??
+      'users'
+    const userCollectionSlug = safeConfig.userCollectionSlug ?? adminUserSlug
+    if (userCollectionSlug !== adminUserSlug) {
+      console.warn(
+        `[admin-nav] userCollectionSlug "${userCollectionSlug}" is not the admin user collection ` +
+          `"${adminUserSlug}": remove the option and follow "Upgrading" in the README. Until then, ` +
+          `deleting an account that has a preferences row pointing at it can fail.`,
+      )
+    }
     const basePath = safeConfig.endpointBasePath ?? '/admin-nav'
 
-    // Resolve defaultNav: use provided config or auto-discover from Payload config.
-    // Deduplicate items that may have been declared in multiple groups
-    // (warns in console on duplicates — keeps the first occurrence).
-    const rawDefaultNav = safeConfig.defaultNav ?? autoDiscoverNav(incomingConfig)
-    const defaultNav = dedupeNavItems(rawDefaultNav)
+    // The URL prefix the client calls, under the host's API route.
+    const apiBasePath = `${(incomingConfig.routes?.api ?? '/api').replace(/\/+$/, '')}${basePath}`
 
-    // Compute a structural fingerprint of the defaultNav for preference migration.
-    // When the nav structure changes, stored preferences with an old version
-    // are automatically reset so users get the updated navigation.
-    const navVersion = computeNavFingerprint(defaultNav)
+    // The default nav: the one provided, or discovered from the final config —
+    // not from `incomingConfig`, which lacks what later plugins add.
+    // Items declared twice are dropped (with a console warning).
+    const providedNav = safeConfig.defaultNav && dedupeNavItems(safeConfig.defaultNav)
+    const discovered = new WeakMap<object, NavGroupConfig[]>()
+    const defaultNavFor = (req: PayloadRequest): NavGroupConfig[] => {
+      if (providedNav) return providedNav
+      const finalConfig = req.payload.config
+      let nav = discovered.get(finalConfig)
+      if (!nav) {
+        nav = dedupeNavItems(autoDiscoverNav(finalConfig as unknown as Config))
+        discovered.set(finalConfig, nav)
+      }
+      return nav
+    }
 
     // 1. Merge i18n translations
     config.i18n = {
@@ -148,18 +173,48 @@ export const adminNavPlugin =
       createAdminNavPreferencesCollection(collectionSlug, userCollectionSlug),
     ]
 
+    // Deleting an account has to remove its preferences first (see the hook).
+    // Only for the admin collection: rows hold admin ids, so on another one the
+    // hook would remove those of the admin who shares the deleted account's id.
+    const removePreferences = deletePreferencesOfUser(collectionSlug)
+    const hasUserCollection = config.collections.some((c) => c.slug === userCollectionSlug)
+    if (userCollectionSlug === adminUserSlug && hasUserCollection) {
+      config.collections = config.collections.map((collection) =>
+        collection.slug === userCollectionSlug
+          ? {
+              ...collection,
+              hooks: {
+                ...collection.hooks,
+                beforeDelete: [...(collection.hooks?.beforeDelete ?? []), removePreferences],
+              },
+            }
+          : collection,
+      )
+    } else if (userCollectionSlug === adminUserSlug) {
+      // Not declared yet: the `users` collection Payload adds itself, or one from
+      // a plugin registered after this one. It exists once Payload has started.
+      const { onInit } = config
+      config.onInit = async (payload) => {
+        const hooks = (payload.collections as Record<string, { config: SanitizedCollectionConfig }>)[
+          userCollectionSlug
+        ]?.config.hooks
+        if (hooks) hooks.beforeDelete = [...(hooks.beforeDelete ?? []), removePreferences]
+        await onInit?.(payload)
+      }
+    }
+
     // 3. Add API endpoints
     config.endpoints = [
       ...(config.endpoints || []),
       {
         path: `${basePath}/preferences`,
         method: 'get' as const,
-        handler: createGetPreferencesHandler(collectionSlug),
+        handler: createGetPreferencesHandler(collectionSlug, defaultNavFor),
       },
       {
         path: `${basePath}/preferences`,
         method: 'patch' as const,
-        handler: createSavePreferencesHandler(collectionSlug),
+        handler: createSavePreferencesHandler(collectionSlug, defaultNavFor),
       },
       {
         path: `${basePath}/preferences`,
@@ -169,7 +224,7 @@ export const adminNavPlugin =
       {
         path: `${basePath}/badges`,
         method: 'get' as const,
-        handler: createBadgesHandler(defaultNav),
+        handler: createBadgesHandler(defaultNavFor),
       },
     ]
 
@@ -187,7 +242,7 @@ export const adminNavPlugin =
     const navComponent = safeConfig.navComponentPath ?? '@consilioweb/payload-admin-nav/client#AdminNav'
     const existingBeforeNav = config.admin.components.beforeNavLinks || []
     config.admin.components.beforeNavLinks = [
-      { path: navComponent, clientProps: { basePath: `/api${basePath}` } },
+      { path: navComponent, clientProps: { basePath: apiBasePath } },
       ...(Array.isArray(existingBeforeNav) ? existingBeforeNav : [existingBeforeNav]),
     ]
     // beforeNavLinks configured
@@ -207,7 +262,7 @@ export const adminNavPlugin =
     // where the endpoints live.
     config.custom = {
       ...(config.custom || {}),
-      adminNav: { ...((config.custom as Record<string, any>)?.adminNav || {}), basePath: `/api${basePath}` },
+      adminNav: { ...((config.custom as Record<string, any>)?.adminNav || {}), basePath: apiBasePath },
     }
 
     // 5. Add the customizer admin view
@@ -236,7 +291,11 @@ export const adminNavPlugin =
 
           try {
             // Filter nav items based on user permissions to avoid structure enumeration
-            const filteredNav = await filterNavByPermissions(defaultNav, req)
+            const defaultNav = defaultNavFor(req)
+            const filteredNav = resolveNavLabels(await filterNavByPermissions(defaultNav, req), req)
+            // Structural fingerprint: a stored layout with another version is
+            // merged with the current default on load.
+            const navVersion = computeNavFingerprint(defaultNav)
 
             // Sidebar header branding — host identity by default, never the
             // plugin author's. Read from the final SanitizedConfig (see resolveBrand).
@@ -259,7 +318,7 @@ export const adminNavPlugin =
               defaultNav: filteredNav,
               navVersion,
               afterNav: safeConfig.afterNav || [],
-              basePath: `/api${basePath}`,
+              basePath: apiBasePath,
               hasBadges,
               navFooterSlot: safeConfig.navFooterSlot ?? null,
               brand,
@@ -287,7 +346,7 @@ export const adminNavPlugin =
           try {
             const runtimeNav = autoDiscoverNav(req.payload.config as unknown as Config)
             // Filter discovered nav items based on user permissions
-            const filteredNav = await filterNavByPermissions(runtimeNav, req)
+            const filteredNav = resolveNavLabels(await filterNavByPermissions(runtimeNav, req), req)
             return Response.json({ groups: filteredNav })
           } catch (error) {
             const message = error instanceof Error ? error.message : 'Internal server error'

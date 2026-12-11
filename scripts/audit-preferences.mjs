@@ -27,7 +27,8 @@
  * WHAT IT DOES
  * ------------
  * Read-only by default: it lists what it finds and changes nothing. `--fix`
- * applies the repairs, and says which ones it applied.
+ * applies the repairs, and says which ones it applied. Neither mode pushes a
+ * schema, runs a migration or calls the app's `onInit`.
  *
  * HOW TO RUN IT
  * -------------
@@ -69,15 +70,28 @@ const CHILD_ARGS = 'PAYLOAD_ADMIN_NAV_AUDIT_ARGS'
 /**
  * The four fields that identify this plugin's collection whatever it is called.
  *
- * The slug is a plugin option (`preferencesSlug`), so matching on the default
+ * The slug is a plugin option (`collectionSlug`), so matching on the default
  * `admin-nav-preferences` alone would silently find nothing on any app that
  * renamed it — the worst possible outcome for an audit tool, since "0 rows to
  * fix" and "wrong collection" look identical on the terminal.
  */
 const SIGNATURE_FIELDS = ['user', 'navLayout', 'collapsedGroups', 'version']
 
+/** Whether a collection carries every field this plugin's collection has. */
+export function isPreferencesCollection(collection) {
+  const names = new Set(
+    (Array.isArray(collection?.fields) ? collection.fields : [])
+      .map((field) => field?.name)
+      .filter(Boolean),
+  )
+  return SIGNATURE_FIELDS.every((name) => names.has(name))
+}
+
 /**
  * Locate the preferences collection in a (sanitized) Payload config.
+ *
+ * An explicit slug chooses between collections, it does not lift the field
+ * check: `--fix` deletes rows, which must never be another collection's.
  *
  * @param {{ collections?: Array<{ slug?: string, fields?: Array<{ name?: string }> }> }} config
  * @param {string | null} explicitSlug `--collection=<slug>`, when the caller knows better.
@@ -86,16 +100,10 @@ const SIGNATURE_FIELDS = ['user', 'navLayout', 'collapsedGroups', 'version']
 export function findPreferencesCollection(config, explicitSlug = null) {
   const collections = Array.isArray(config?.collections) ? config.collections : []
 
-  const matches = explicitSlug
-    ? collections.filter((collection) => collection?.slug === explicitSlug)
-    : collections.filter((collection) => {
-        const names = new Set(
-          (Array.isArray(collection?.fields) ? collection.fields : [])
-            .map((field) => field?.name)
-            .filter(Boolean),
-        )
-        return SIGNATURE_FIELDS.every((name) => names.has(name))
-      })
+  const matches = collections.filter(
+    (collection) =>
+      (!explicitSlug || collection?.slug === explicitSlug) && isPreferencesCollection(collection),
+  )
 
   if (matches.length !== 1) return null
 
@@ -267,6 +275,49 @@ export function summarise(results) {
   return counts
 }
 
+/** Why no collection was retained, in words the operator can act on. */
+function describeMissingTarget(config, explicitSlug) {
+  if (!explicitSlug) {
+    return (
+      '✗ Could not identify the admin-nav preferences collection in this Payload config.\n' +
+      '  Is the plugin registered? If its slug was changed, pass --collection=<slug>.'
+    )
+  }
+  if (!config?.collections?.some((collection) => collection?.slug === explicitSlug)) {
+    return `✗ No collection \`${explicitSlug}\` in this Payload config.`
+  }
+  return (
+    `✗ \`${explicitSlug}\` is not an admin-nav preferences collection: it needs the fields ` +
+    `${SIGNATURE_FIELDS.join(', ')}. Nothing was read or written.`
+  )
+}
+
+/**
+ * The same database adapter, minus everything it changes while connecting:
+ * development schema push, `prodMigrations`, database and extension creation,
+ * indexes and collections, journal mode. The audit reads and repairs rows; the
+ * shape of the database is the app's business.
+ */
+export function connectOnly(db) {
+  return {
+    ...db,
+    init: (args) => {
+      const adapter = db.init(args)
+      adapter.push = false
+      adapter.prodMigrations = undefined
+      // SQLite
+      adapter.wal = false
+      // Postgres
+      adapter.disableCreateDatabase = true
+      adapter.createExtensions = async () => {}
+      // MongoDB
+      adapter.ensureIndexes = false
+      adapter.connectOptions = { ...adapter.connectOptions, autoCreate: false, autoIndex: false }
+      return adapter
+    },
+  }
+}
+
 /** Minimal flag parsing; no dependency for four options. */
 export function parseArgs(argv) {
   const args = { fix: false, collection: null, help: false, limit: 500 }
@@ -289,7 +340,7 @@ admin-nav-audit-preferences — audit and repair \`admin-nav-preferences\` rows
   npx admin-nav-audit-preferences --fix         apply the repairs listed below
 
 Options
-  --collection=<slug>   the preferences collection, when it was renamed
+  --collection=<slug>   the preferences collection, when it was renamed (its fields are checked)
   --batch=<n>           rows read per page (default 500, max 1000)
   --help                this text
 
@@ -339,9 +390,22 @@ async function loadHostPayload() {
     configPath = findConfig()
   }
 
+  // Set before the config is imported, since it may read them: Payload's own
+  // flag against pushing the schema, and the one that drops every table.
+  process.env.PAYLOAD_MIGRATING = 'true'
+  delete process.env.PAYLOAD_DROP_DATABASE
+
   const imported = await import(pathToFileURL(configPath).href)
   const config = await (imported.default ?? imported)
-  return getPayload({ config })
+  return getPayload({
+    config: {
+      ...config,
+      db: connectOnly(config.db),
+      typescript: { ...config.typescript, autoGenerate: false },
+    },
+    // An app's `onInit` commonly seeds data.
+    disableOnInit: true,
+  })
 }
 
 async function run(argv) {
@@ -357,12 +421,7 @@ async function run(argv) {
   try {
     const target = findPreferencesCollection(payload.config, args.collection)
     if (!target) {
-      console.error(
-        args.collection
-          ? `✗ No collection \`${args.collection}\` in this Payload config.`
-          : '✗ Could not identify the admin-nav preferences collection in this Payload config.\n' +
-              '  Is the plugin registered? If its slug was changed, pass --collection=<slug>.',
-      )
+      console.error(describeMissingTarget(payload.config, args.collection))
       return 1
     }
     if (!target.ownerSlug) {
@@ -532,11 +591,27 @@ function childArgs() {
 }
 
 const isChild = process.env[CHILD_MARKER] === '1'
-const isDirectCli =
-  typeof process.argv[1] === 'string' && path.resolve(process.argv[1]) === SELF_PATH
+/**
+ * npm and npx start a `bin` through a symlink in `node_modules/.bin`, while
+ * `import.meta.url` names the real file: compare the two once both are resolved.
+ */
+function startedAsScript(entry) {
+  if (typeof entry !== 'string') return false
+  try {
+    return fs.realpathSync(entry) === fs.realpathSync(SELF_PATH)
+  } catch {
+    return false
+  }
+}
+
+const isDirectCli = startedAsScript(process.argv[1])
 
 if (isChild) {
-  process.exitCode = await run(childArgs())
+  const code = await run(childArgs())
+  // `payload run` ends with `process.exit(0)`, which would drop this status.
+  // Leave first, once what was printed has left the process.
+  await new Promise((resolve) => process.stdout.write('', resolve))
+  process.exit(code)
 } else if (isDirectCli) {
   const argv = process.argv.slice(2)
   // Answered here rather than in the child: --help must not need a database, a

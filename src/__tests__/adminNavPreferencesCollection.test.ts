@@ -271,3 +271,9 @@ describe('collection admin-nav-preferences — mises à jour partielles', () => 
     )
   })
 })
+
+describe('collection admin-nav-preferences — schéma', () => {
+  it('declares no versions, so a changed Payload default cannot add tables', () => {
+    expect(collection.versions).toBe(false)
+  })
+})
