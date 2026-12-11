@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Changing the availability no longer signs the user out of the panel; a `defaultCollapsed` group can
+  be opened and stays open; the sidebar updates as soon as the editor saves or resets; "Jump to" also
+  searches collapsed groups, and ⌘K / Ctrl+K opens the rail to reach it. `collapsedGroups` holds `""`
+  when the user opened every group.
 - The sidebar no longer ends up empty or partial: Payload's own navigation shows when the menu cannot
   be loaded; `routes.api`, `routes.admin` and Next's `basePath` are followed; label functions are
   rendered; collections added by later plugins are listed; "Browse by folder" stays visible; an icon

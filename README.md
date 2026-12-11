@@ -94,7 +94,9 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 
 - A search field at the top of the sidebar filters items by label — a sub-item label counts as a
   match for its parent, and a group left with nothing to show disappears
-- `Cmd+K` / `Ctrl+K` focuses it from anywhere in the admin, `Esc` clears and blurs it
+- `Cmd+K` / `Ctrl+K` focuses it from anywhere in the admin, opening the rail first if needed; `Esc`
+  clears and blurs it
+- Matches inside collapsed groups are shown while you search
 
 ### Visual Customization
 
@@ -786,7 +788,7 @@ function MyComponent() {
 | `save` | `(groups: NavGroupConfig[]) => Promise<boolean>` | Persist a layout. Returns `false` when nothing was written — including when the nav version could not be resolved |
 | `reset` | `() => Promise<boolean>` | Delete the stored layout and go back to the default |
 | `reload` | `() => Promise<void>` | Re-fetch preferences from the server |
-| `collapsedGroups` | `string[]` | IDs of the groups collapsed by this user |
+| `collapsedGroups` | `string[]` | IDs of the groups collapsed by this user. Empty: no choice yet, `defaultCollapsed` applies; `['']`: every group open |
 | `setCollapsedGroups` | `(groups: string[]) => void` | Update them (debounced save to the server) |
 
 `save()` and `reset()` return a boolean: check it before showing a success state.

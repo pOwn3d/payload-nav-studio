@@ -35,7 +35,7 @@ export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: b
   userCollectionSlug,
   compact = false,
 }) => {
-  const { user, setUser } = useAuth<{
+  const { user, fetchFullUser } = useAuth<{
     id: string | number
     collection?: string
     email?: string
@@ -100,8 +100,9 @@ export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: b
         body: JSON.stringify({ availability: next }),
       })
       if (res.ok) {
-        // Optimistic local update via setUser to keep useAuth state in sync
-        setUser({ ...user, availability: next } as never)
+        // Reload the account: `setUser` takes a whole auth response, and logs
+        // the user out when handed a bare user.
+        await fetchFullUser()
       }
     } catch {
       // Silent fail — UI will re-sync on next auth refresh

@@ -18,6 +18,12 @@ import { resolveLabel } from '../utils.js'
 /** localStorage key for the persisted collapsed-rail state (per-browser) */
 const RAIL_STORAGE_KEY = 'admin-nav-rail-collapsed'
 
+/**
+ * Stored in `collapsedGroups` when the user opened every group: an empty list
+ * means "never chose", where `defaultCollapsed` applies.
+ */
+const NONE_COLLAPSED = ''
+
 /** Icon rendered in place of an unknown icon name — must exist in the registry. */
 const UNKNOWN_ICON_FALLBACK = 'box'
 
@@ -208,13 +214,26 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath: endpointsPat
   // ── Filter / jump-to ─────────────────────────────────────────────
   const [filter, setFilter] = useState('')
   const filterInputRef = useRef<HTMLInputElement | null>(null)
+  // ⌘K pressed on the rail, which has no field: focus it once the sidebar is open.
+  const focusPendingRef = useRef(false)
+
+  useEffect(() => {
+    if (railCollapsed || !focusPendingRef.current) return
+    focusPendingRef.current = false
+    filterInputRef.current?.focus()
+  }, [railCollapsed])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // ⌘K / Ctrl+K → focus filter
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        filterInputRef.current?.focus()
+        if (!filterInputRef.current) {
+          focusPendingRef.current = true
+          setRailCollapsed(false) // for this page only: the saved preference stays
+          return
+        }
+        filterInputRef.current.focus()
         filterInputRef.current?.select()
         return
       }
@@ -334,16 +353,12 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath: endpointsPat
 
   const toggleGroup = useCallback(
     (groupId: string) => {
-      const isCurrentlyCollapsed = collapsed[groupId] ?? false
-      let newCollapsed: string[]
-      if (isCurrentlyCollapsed) {
-        newCollapsed = collapsedGroups.filter((id) => id !== groupId)
-      } else {
-        newCollapsed = [...collapsedGroups, groupId]
-      }
-      setCollapsedGroups(newCollapsed)
+      // Start from what is on screen, `defaultCollapsed` groups included.
+      const next = new Set(Object.keys(collapsed).filter((id) => id && collapsed[id]))
+      if (!next.delete(groupId)) next.add(groupId)
+      setCollapsedGroups(next.size > 0 ? [...next] : [NONE_COLLAPSED])
     },
-    [collapsed, collapsedGroups, setCollapsedGroups],
+    [collapsed, setCollapsedGroups],
   )
 
   // Default Customize link rendered both as the standalone footer and
@@ -458,7 +473,8 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath: endpointsPat
       </Link>
 
       {visibleGroups.map((group) => {
-        const isCollapsed = collapsed[group.id]
+        // A search shows its matches wherever they are.
+        const isCollapsed = !trimmedFilter && collapsed[group.id]
         const groupBadgeValue = badges.groups[group.id]
 
         return (
@@ -467,7 +483,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath: endpointsPat
             <button
               type="button"
               className="admin-nav__group-title"
-              onClick={() => toggleGroup(group.id)}
+              onClick={() => !trimmedFilter && toggleGroup(group.id)}
               aria-expanded={!isCollapsed}
             >
               <span className="admin-nav__group-title-text">

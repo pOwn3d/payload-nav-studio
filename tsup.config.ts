@@ -153,7 +153,9 @@ export default defineConfig([
       'components/SortableGroup': 'src/components/SortableGroup.tsx',
       'components/SortableItem': 'src/components/SortableItem.tsx',
     },
-    external: baseExternals, // @dnd-kit NOT in externals → gets bundled
+    // @dnd-kit NOT in externals → gets bundled. The hooks stay imports: they hold
+    // module state (the nav cache), which must exist once for all components.
+    external: [...baseExternals, /^\.\.\/hooks\//],
     noExternal: ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities', '@dnd-kit/accessibility'],
     bundle: true,
     onSuccess: async () => {

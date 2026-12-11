@@ -66,6 +66,12 @@ let _cachedNavVersion: number | null = null
 /** Viewer the module cache above was filled for (see `cacheOwnerKey`). */
 let _cachedOwner: string | null = null
 
+type LayoutListener = (layout: NavGroupConfig[], isCustom: boolean) => void
+/** Mounted instances: a save or reset in the editor must reach the sidebar. */
+const _listeners = new Set<LayoutListener>()
+const publishLayout: LayoutListener = (layout, isCustom) =>
+  _listeners.forEach((listener) => listener(layout, isCustom))
+
 interface UseNavPreferencesReturn {
   /** Current nav layout (user's custom or default) */
   layout: NavGroupConfig[]
@@ -455,6 +461,15 @@ export function useNavPreferences(
     return () => { abortRef.current?.abort() }
   }, [loadPreferences, ownerKey, revalidate])
 
+  useEffect(() => {
+    const listener: LayoutListener = (nextLayout, nextIsCustom) => {
+      setLayout(nextLayout)
+      setIsCustom(nextIsCustom)
+    }
+    _listeners.add(listener)
+    return () => void _listeners.delete(listener)
+  }, [])
+
   const save = useCallback(async (groups: NavGroupConfig[]): Promise<boolean> => {
     setIsSaving(true)
     try {
@@ -498,8 +513,7 @@ export function useNavPreferences(
 
       if (res.ok) {
         recordRef.current = defaults
-        setLayout(groups)
-        setIsCustom(true)
+        publishLayout(groups, true)
         // Update cache immediately — including the version, otherwise the next
         // mount reads back a cache with no version and guesses again.
         writeCache(ownerKey, groups, defaultNav, true, version)
@@ -519,8 +533,7 @@ export function useNavPreferences(
       const res = await fetch(`${basePath}/preferences`, { method: 'DELETE' })
       if (res.ok) {
         recordRef.current = {}
-        setLayout(defaultNav)
-        setIsCustom(false)
+        publishLayout(defaultNav, false)
         // Update cache with defaults, version included (see save()).
         writeCache(ownerKey, defaultNav, defaultNav, false, navVersionRef.current)
         return true
