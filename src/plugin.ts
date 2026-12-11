@@ -30,10 +30,13 @@
  *   })
  */
 
-import type { Config, Plugin } from 'payload'
+import type { Config, Plugin, SanitizedCollectionConfig } from 'payload'
 import { deepMergeSimple } from 'payload/shared'
 import type { AdminNavBrandConfig, AdminNavPluginConfig, NavGroupConfig } from './types.js'
-import { createAdminNavPreferencesCollection } from './collections/AdminNavPreferences.js'
+import {
+  createAdminNavPreferencesCollection,
+  deletePreferencesOfUser,
+} from './collections/AdminNavPreferences.js'
 import {
   createGetPreferencesHandler,
   createSavePreferencesHandler,
@@ -158,6 +161,33 @@ export const adminNavPlugin =
       ...(config.collections || []),
       createAdminNavPreferencesCollection(collectionSlug, userCollectionSlug),
     ]
+
+    // Deleting an account has to remove its preferences first (see the hook).
+    const removePreferences = deletePreferencesOfUser(collectionSlug)
+    if (config.collections.some((collection) => collection.slug === userCollectionSlug)) {
+      config.collections = config.collections.map((collection) =>
+        collection.slug === userCollectionSlug
+          ? {
+              ...collection,
+              hooks: {
+                ...collection.hooks,
+                beforeDelete: [...(collection.hooks?.beforeDelete ?? []), removePreferences],
+              },
+            }
+          : collection,
+      )
+    } else {
+      // Not declared yet: the `users` collection Payload adds itself, or one from
+      // a plugin registered after this one. It exists once Payload has started.
+      const { onInit } = config
+      config.onInit = async (payload) => {
+        const hooks = (payload.collections as Record<string, { config: SanitizedCollectionConfig }>)[
+          userCollectionSlug
+        ]?.config.hooks
+        if (hooks) hooks.beforeDelete = [...(hooks.beforeDelete ?? []), removePreferences]
+        await onInit?.(payload)
+      }
+    }
 
     // 3. Add API endpoints
     config.endpoints = [

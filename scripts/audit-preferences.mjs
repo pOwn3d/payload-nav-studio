@@ -70,7 +70,7 @@ const CHILD_ARGS = 'PAYLOAD_ADMIN_NAV_AUDIT_ARGS'
 /**
  * The four fields that identify this plugin's collection whatever it is called.
  *
- * The slug is a plugin option (`preferencesSlug`), so matching on the default
+ * The slug is a plugin option (`collectionSlug`), so matching on the default
  * `admin-nav-preferences` alone would silently find nothing on any app that
  * renamed it — the worst possible outcome for an audit tool, since "0 rows to
  * fix" and "wrong collection" look identical on the terminal.

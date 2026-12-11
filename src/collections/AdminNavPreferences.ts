@@ -1,4 +1,4 @@
-import type { CollectionConfig, PayloadRequest } from 'payload'
+import type { CollectionBeforeDeleteHook, CollectionConfig, PayloadRequest } from 'payload'
 import {
   validateCollapsedGroups,
   validateNavLayout,
@@ -69,6 +69,26 @@ function validateOnChange(
     if (options?.operation === 'update' && isUnchanged(value, options.previousValue)) return true
     if (value === undefined || value === null) return true
     return check(value) ?? true
+  }
+}
+
+/**
+ * `beforeDelete` hook for the user collection: remove the account's preferences first.
+ *
+ * `user` is required, so its column is `NOT NULL`, while the SQL adapters declare
+ * every relationship `ON DELETE SET NULL`: the database refuses to delete an
+ * account that still has a row. Passing `req` keeps both deletions in the same
+ * transaction.
+ */
+export function deletePreferencesOfUser(preferencesSlug: string): CollectionBeforeDeleteHook {
+  return async ({ id, req }) => {
+    await req.payload.delete({
+      collection: preferencesSlug as never,
+      where: { user: { equals: id } },
+      depth: 0,
+      overrideAccess: true,
+      req,
+    })
   }
 }
 

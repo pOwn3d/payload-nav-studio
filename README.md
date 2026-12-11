@@ -997,7 +997,7 @@ npx admin-nav-audit-preferences --fix
 | `collapsed-invalid` | `collapsedGroups` holds non-strings or is over the cap | Keeps the valid entries |
 
 It runs through the host's own `payload` CLI, so it picks up your `.env` and your
-`payload.config.ts`. Pass `--collection=<slug>` if you renamed `preferencesSlug`, and
+`payload.config.ts`. Pass `--collection=<slug>` if you set `collectionSlug`, and
 `PAYLOAD_CONFIG_PATH` if your config is not where Payload's resolver looks. `npx
 admin-nav-audit-preferences --help` lists everything.
 
@@ -1034,34 +1034,42 @@ Then update your imports:
 
 ## Uninstall
 
+On SQLite and Postgres, removing the plugin is a **schema change**, not an optional cleanup: the
+preferences table stays behind without the hook that empties it, and deleting an account that has a
+row then fails. Do not drop the table by hand either: other tables of Payload reference it, and
+updates and deletions start failing. Let Payload generate the whole change.
+
+Back up the database, then:
+
 1. Remove the plugin from your `payload.config.ts`
-2. Uninstall the package:
+2. Uninstall the package and regenerate the importmap:
 
 ```bash
 pnpm remove @consilioweb/payload-admin-nav
+pnpm payload generate:importmap
 ```
 
-3. Regenerate the importmap:
+3. Update the database, the way your app already does it.
+
+**With migrations:**
 
 ```bash
-pnpm generate:importmap
+pnpm payload migrate:create remove_admin_nav
+# read the generated file, then
+pnpm payload migrate
 ```
 
-### Data cleanup (optional)
+On Postgres the generated migration can fail with
+`constraint "payload_locked_documents_rels_admin_nav_preferences_fk" ... does not exist`: the
+`DROP TABLE ... CASCADE` above it already removed that constraint. Change that line to
+`DROP CONSTRAINT IF EXISTS` and run `payload migrate` again.
 
-The `admin-nav-preferences` data stays in your database after uninstall. To remove it:
+**With the development schema push only** (SQLite, no migration files): start the app and accept the
+warning about deleting the preferences table. If that first start stops on
+`index payload_locked_documents_rels_order_idx already exists`, start it again.
 
-**SQLite:**
-```sql
-DROP TABLE IF EXISTS admin_nav_preferences;
-```
+**MongoDB** has no constraint to break; drop the collection if you do not want to keep the data:
 
-**PostgreSQL:**
-```sql
-DROP TABLE IF EXISTS "admin-nav-preferences" CASCADE;
-```
-
-**MongoDB:**
 ```js
 db.getCollection('admin-nav-preferences').drop()
 ```

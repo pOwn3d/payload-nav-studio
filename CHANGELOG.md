@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Deleting a user who has navigation preferences now works on SQLite and Postgres.
+- The uninstall steps of the README now go through Payload's migrations, and name the right
+  `collectionSlug` option.
 - `admin-nav-audit-preferences` now runs through `npx` and `node_modules/.bin`, leaves the database
   schema alone, checks the fields of the collection named by `--collection`, and exits non-zero on
   errors.
