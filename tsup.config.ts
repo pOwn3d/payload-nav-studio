@@ -76,15 +76,18 @@ const VIEW_CLIENT_FILES = ['dist/views/NavCustomizerViewClient.js']
  * directive.
  */
 async function prependUseClient(label: string, files: string[]) {
-  const { readFileSync, writeFileSync, existsSync } = await import('fs')
+  const { readFileSync, writeFileSync } = await import('fs')
 
   const missing: string[] = []
   for (const file of files) {
-    if (!existsSync(file)) {
+    let content: string
+    try {
+      content = readFileSync(file, 'utf-8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       missing.push(file)
       continue
     }
-    const content = readFileSync(file, 'utf-8')
     if (content.startsWith('"use client"') || content.startsWith("'use client'")) continue
     writeFileSync(file, '"use client";\n' + content)
   }

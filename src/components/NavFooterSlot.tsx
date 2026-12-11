@@ -38,7 +38,7 @@ const NavFooterSlot: React.FC<{
 
     // Dynamic import. The path must be resolvable at runtime by the bundler.
     // In Next.js / Payload setups the alias `@/...` typically maps to `src/`.
-    import(/* webpackIgnore: true */ /* @vite-ignore */ path.replace(/#.*$/, ''))
+    import(/* webpackIgnore: true */ /* @vite-ignore */ hashIdx >= 0 ? path.slice(0, hashIdx) : path)
       .then((mod) => {
         if (cancelled) return
         const C = (mod?.[exportName] ?? mod?.default) as React.ComponentType | undefined
