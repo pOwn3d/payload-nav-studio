@@ -30,7 +30,7 @@
  *   })
  */
 
-import type { Config, Plugin, SanitizedCollectionConfig } from 'payload'
+import type { Config, PayloadRequest, Plugin, SanitizedCollectionConfig } from 'payload'
 import { deepMergeSimple } from 'payload/shared'
 import type { AdminNavBrandConfig, AdminNavPluginConfig, NavGroupConfig } from './types.js'
 import {
@@ -49,6 +49,7 @@ import { rateLimit, rateLimitResponse } from './utils/rateLimiter.js'
 import { requireAdmin } from './utils/requireAdmin.js'
 import { filterNavByPermissions } from './utils/navPermissions.js'
 import { computeNavFingerprint, dedupeNavItems } from './utils.js'
+import { resolveNavLabels } from './utils/resolveNavLabels.js'
 
 /** Resolved branding shipped to the client by `/default-nav`. */
 interface ResolvedBrand {
@@ -140,15 +141,24 @@ export const adminNavPlugin =
     }
     const basePath = safeConfig.endpointBasePath ?? '/admin-nav'
 
-    // Resolve defaultNav: use provided config or auto-discover from Payload config.
-    // Deduplicate items that may have been declared in multiple groups
-    // (warns in console on duplicates — keeps the first occurrence).
-    const rawDefaultNav = safeConfig.defaultNav ?? autoDiscoverNav(incomingConfig)
-    const defaultNav = dedupeNavItems(rawDefaultNav)
+    // The URL prefix the client calls, under the host's API route.
+    const apiBasePath = `${(incomingConfig.routes?.api ?? '/api').replace(/\/+$/, '')}${basePath}`
 
-    // Compute a structural fingerprint of the defaultNav. A stored layout with
-    // another version is merged with the current default on load.
-    const navVersion = computeNavFingerprint(defaultNav)
+    // The default nav: the one provided, or discovered from the final config —
+    // not from `incomingConfig`, which lacks what later plugins add.
+    // Items declared twice are dropped (with a console warning).
+    const providedNav = safeConfig.defaultNav && dedupeNavItems(safeConfig.defaultNav)
+    const discovered = new WeakMap<object, NavGroupConfig[]>()
+    const defaultNavFor = (req: PayloadRequest): NavGroupConfig[] => {
+      if (providedNav) return providedNav
+      const finalConfig = req.payload.config
+      let nav = discovered.get(finalConfig)
+      if (!nav) {
+        nav = dedupeNavItems(autoDiscoverNav(finalConfig as unknown as Config))
+        discovered.set(finalConfig, nav)
+      }
+      return nav
+    }
 
     // 1. Merge i18n translations
     config.i18n = {
@@ -195,7 +205,7 @@ export const adminNavPlugin =
       {
         path: `${basePath}/preferences`,
         method: 'get' as const,
-        handler: createGetPreferencesHandler(collectionSlug, defaultNav),
+        handler: createGetPreferencesHandler(collectionSlug, defaultNavFor),
       },
       {
         path: `${basePath}/preferences`,
@@ -210,7 +220,7 @@ export const adminNavPlugin =
       {
         path: `${basePath}/badges`,
         method: 'get' as const,
-        handler: createBadgesHandler(defaultNav),
+        handler: createBadgesHandler(defaultNavFor),
       },
     ]
 
@@ -228,7 +238,7 @@ export const adminNavPlugin =
     const navComponent = safeConfig.navComponentPath ?? '@consilioweb/payload-admin-nav/client#AdminNav'
     const existingBeforeNav = config.admin.components.beforeNavLinks || []
     config.admin.components.beforeNavLinks = [
-      { path: navComponent, clientProps: { basePath: `/api${basePath}` } },
+      { path: navComponent, clientProps: { basePath: apiBasePath } },
       ...(Array.isArray(existingBeforeNav) ? existingBeforeNav : [existingBeforeNav]),
     ]
     // beforeNavLinks configured
@@ -248,7 +258,7 @@ export const adminNavPlugin =
     // where the endpoints live.
     config.custom = {
       ...(config.custom || {}),
-      adminNav: { ...((config.custom as Record<string, any>)?.adminNav || {}), basePath: `/api${basePath}` },
+      adminNav: { ...((config.custom as Record<string, any>)?.adminNav || {}), basePath: apiBasePath },
     }
 
     // 5. Add the customizer admin view
@@ -277,7 +287,11 @@ export const adminNavPlugin =
 
           try {
             // Filter nav items based on user permissions to avoid structure enumeration
-            const filteredNav = await filterNavByPermissions(defaultNav, req)
+            const defaultNav = defaultNavFor(req)
+            const filteredNav = resolveNavLabels(await filterNavByPermissions(defaultNav, req), req)
+            // Structural fingerprint: a stored layout with another version is
+            // merged with the current default on load.
+            const navVersion = computeNavFingerprint(defaultNav)
 
             // Sidebar header branding — host identity by default, never the
             // plugin author's. Read from the final SanitizedConfig (see resolveBrand).
@@ -300,7 +314,7 @@ export const adminNavPlugin =
               defaultNav: filteredNav,
               navVersion,
               afterNav: safeConfig.afterNav || [],
-              basePath: `/api${basePath}`,
+              basePath: apiBasePath,
               hasBadges,
               navFooterSlot: safeConfig.navFooterSlot ?? null,
               brand,
@@ -328,7 +342,7 @@ export const adminNavPlugin =
           try {
             const runtimeNav = autoDiscoverNav(req.payload.config as unknown as Config)
             // Filter discovered nav items based on user permissions
-            const filteredNav = await filterNavByPermissions(runtimeNav, req)
+            const filteredNav = resolveNavLabels(await filterNavByPermissions(runtimeNav, req), req)
             return Response.json({ groups: filteredNav })
           } catch (error) {
             const message = error instanceof Error ? error.message : 'Internal server error'

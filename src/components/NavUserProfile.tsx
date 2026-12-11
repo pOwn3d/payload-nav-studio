@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@payloadcms/ui'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
+import { useAdminRoutes } from '../hooks/useAdminRoutes.js'
 
 type Availability = 'available' | 'busy' | 'away' | 'offline'
 
@@ -23,7 +24,7 @@ function isAvailability(v: unknown): v is Availability {
  *
  * Reads the user from `useAuth()`. If `user.availability` is set, displays
  * a colored dot + label and lets the user change it via a popover. The
- * change is PATCHed to `/api/{collection}/${user.id}` with
+ * change is PATCHed to `{routes.api}/{collection}/${user.id}` with
  * `{ availability: newValue }`, `collection` being the one the logged-in account
  * belongs to unless `userCollectionSlug` is passed.
  *
@@ -45,6 +46,7 @@ export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: b
     [k: string]: unknown
   }>()
   const { t } = usePluginTranslation()
+  const { apiURL } = useAdminRoutes()
 
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -92,7 +94,7 @@ export const NavUserProfile: React.FC<{ userCollectionSlug?: string; compact?: b
     if (!user || !targetCollection) return
     setSaving(true)
     try {
-      const res = await fetch(`/api/${targetCollection}/${user.id}`, {
+      const res = await fetch(apiURL(`/${targetCollection}/${user.id}`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ availability: next }),

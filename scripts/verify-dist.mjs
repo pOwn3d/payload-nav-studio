@@ -26,6 +26,7 @@ const MUST_HAVE_DIRECTIVE = [
   'dist/components/SortableItem.js',
   'dist/hooks/useNavPreferences.js',
   'dist/hooks/usePluginTranslation.js',
+  'dist/hooks/useAdminRoutes.js',
   'dist/views/NavCustomizerViewClient.js',
 ]
 

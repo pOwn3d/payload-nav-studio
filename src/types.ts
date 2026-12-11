@@ -1,5 +1,10 @@
+import type { PayloadRequest } from 'payload'
+
 /** Localizable string — plain string or per-language record */
 export type LocalizedString = string | Record<string, string>
+
+/** The default nav, or how to get it once the final Payload config exists. */
+export type NavSource = NavGroupConfig[] | ((req: PayloadRequest) => NavGroupConfig[])
 
 /**
  * Badge resolver — async function called server-side to compute a live

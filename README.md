@@ -142,6 +142,9 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 - `admin.hidden: true` and `admin.group: false` entities are skipped, and a function in
   `admin.hidden` is evaluated for each user; `admin.custom.navHidden: true` ones are added hidden
   (`visible: false`) so users can re-enable them in the customizer
+- Discovery runs on the final config, so what later plugins register is listed too, and label
+  functions are called with the user's language
+- When the menu cannot be loaded, Payload's own navigation is shown instead
 
 ### i18n
 
@@ -323,7 +326,7 @@ adminNavPlugin({
   afterNav: [],                             // Component paths rendered after the nav
   collectionSlug: 'admin-nav-preferences',  // Preferences collection slug
   userCollectionSlug: undefined,            // Defaults to config.admin.user — leave unset
-  endpointBasePath: '/admin-nav',           // API endpoint prefix — keep the default
+  endpointBasePath: '/admin-nav',           // API endpoint prefix, under routes.api
   addCustomizerView: true,                  // Add the /admin/nav-customizer view
   navComponentPath: undefined,              // Override the AdminNav component path
   navFooterSlot: undefined,                 // Component path replacing the Customize button
@@ -339,18 +342,16 @@ adminNavPlugin({
 | `afterNav` | `string[]` | `[]` | Component paths appended to `admin.components.afterNavLinks` |
 | `collectionSlug` | `string` | `'admin-nav-preferences'` | Slug of the preferences collection |
 | `userCollectionSlug` | `string` | `config.admin.user` | Auth collection targeted by the `user` relationship. Leave it unset: any other value than `config.admin.user` closes the collection's REST route and logs a warning |
-| `endpointBasePath` | `string` | `'/admin-nav'` | Base path of the API endpoints. Keep the default — see the warning below |
+| `endpointBasePath` | `string` | `'/admin-nav'` | Base path of the API endpoints, under `routes.api` |
 | `addCustomizerView` | `boolean` | `true` | Register the Nav Customizer view at `/admin/nav-customizer` |
 | `navComponentPath` | `string` | `'@consilioweb/payload-admin-nav/client#AdminNav'` | Override the `beforeNavLinks` component path — useful for `file:` / `link:` installs, where webpack RSC resolution needs a local wrapper re-exporting `AdminNav` |
 | `navFooterSlot` | `string` | none | Payload component path rendered at the bottom of the nav, replacing the default *Customize* button |
 | `brand` | `AdminNavBrandConfig` | host identity | Sidebar header (logo + wordmark) |
 
-> **`endpointBasePath` only moves the server routes.** The bundled `AdminNav` fetches
-> `/api/admin-nav/default-nav` and `/api/admin-nav/badges` at those literal paths, and both it and
-> the customizer call `useNavPreferences()` with no argument, which defaults to `'/api/admin-nav'`.
-> Setting the option to anything else registers the endpoints elsewhere and the sidebar stops
-> loading. Change it only alongside your own nav component (`navComponentPath`) that fetches the
-> matching paths and passes the base to [`useNavPreferences(basePath)`](#usenavpreferences).
+The sidebar and the customizer call the endpoints under your `routes.api` (and Next's `basePath`),
+and link to pages under your `routes.admin`. `endpointBasePath` moves the endpoints and the bundled
+components follow. A nav component of your own (`navComponentPath`) receives the prefix as its
+`basePath` prop.
 
 ### `AdminNavBrandConfig`
 
@@ -681,9 +682,8 @@ Object.keys(iconPaths).length       // 61
 
 ## API Endpoints
 
-All endpoints are prefixed with the configured `endpointBasePath` (default: `/admin-nav`, the only
-value the bundled client works with — see [`AdminNavPluginConfig`](#adminnavpluginconfig)) and are
-served under `/api`. Every one of them runs the same guard first: an unauthenticated request gets
+All endpoints are prefixed with the configured `endpointBasePath` (default: `/admin-nav`, see
+[`AdminNavPluginConfig`](#adminnavpluginconfig)) and are served under your `routes.api`. Every one of them runs the same guard first: an unauthenticated request gets
 `401`, and a request authenticated against a collection other than `config.admin.user` — or failing
 that collection's `access.admin` — gets `403`. Each is rate-limited per user.
 
@@ -794,8 +794,8 @@ function MyComponent() {
 The hook takes three optional arguments —
 `useNavPreferences(basePath = '/api/admin-nav', ownerKey = null, { revalidate = false })`.
 
-- `basePath` — the `/api`-prefixed base of the plugin endpoints. Pass it only if you changed
-  `endpointBasePath`, which also requires replacing the bundled nav component (see
+- `basePath` — the URL of the plugin endpoints, API route included. Pass it if you changed
+  `routes.api` or `endpointBasePath`, or set a Next `basePath` (see
   [`AdminNavPluginConfig`](#adminnavpluginconfig)).
 - `ownerKey` — the viewer the cache belongs to. Build it with `cacheOwnerKey(user)` from
   `useAuth()`; the bundled components already do. Left out, the hook caches nothing and fetches on

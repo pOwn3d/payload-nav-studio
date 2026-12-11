@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useAuth } from '@payloadcms/ui'
-import { cacheOwnerKey, useNavPreferences, DEFAULT_BASE_PATH } from '../hooks/useNavPreferences.js'
+import { cacheOwnerKey, useNavPreferences } from '../hooks/useNavPreferences.js'
+import { useAdminRoutes } from '../hooks/useAdminRoutes.js'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
 import { StyleInjector } from './StyleInjector.js'
 import { ErrorBoundary } from './ErrorBoundary.js'
@@ -155,8 +156,9 @@ interface DefaultNavMeta {
  * - User profile + availability popover above the footer
  * - Optional consumer-provided footer slot replacing the Customize link
  */
-const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BASE_PATH }) => {
+const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath: endpointsPath }) => {
   const { t, i18n } = usePluginTranslation()
+  const { adminHref, endpoints: basePath } = useAdminRoutes(endpointsPath)
   // The nav cache outlives a logout (sessionStorage lives as long as the tab,
   // the module cache as long as the JS context): it is scoped to the viewer so
   // the next account does not inherit this one's permission-filtered sidebar.
@@ -172,7 +174,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
   const search = searchParams?.toString() ? `?${searchParams.toString()}` : ''
   const fullUrl = pathname + search
 
-  const isDashboard = pathname === '/admin' || pathname === '/admin/'
+  const isDashboard = pathname === adminHref() || pathname === adminHref('/')
 
   const lang = i18n.language
   const fallbackLang = i18n.fallbackLanguage as string
@@ -286,6 +288,10 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
     }
   }, [meta.hasBadges])
 
+  // Loaded with nothing: leave the room, and the screen width, to Payload's own nav.
+  const isEmpty = isLoaded && layout.length === 0
+  const showRail = railCollapsed && !isEmpty
+
   // ── Layout filtering (visibility + jump-to filter) ───────────────
   const trimmedFilter = filter.trim().toLowerCase()
 
@@ -343,7 +349,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
   // Default Customize link rendered both as the standalone footer and
   // as the fallback for navFooterSlot if its import fails.
   const customizeLink = (
-    <Link href="/admin/nav-customizer" prefetch={false} className="admin-nav__customize-link">
+    <Link href={adminHref('/nav-customizer')} prefetch={false} className="admin-nav__customize-link">
       <NavIcon name="settings" size={12} />
       {t('plugin-admin-nav:customize')}
     </Link>
@@ -363,7 +369,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
       </button>
 
       <Link
-        href="/admin"
+        href={adminHref()}
         prefetch={false}
         className={`admin-nav__rail-item admin-nav__rail-item--dash${isDashboard ? ' admin-nav__rail-item--active' : ''}`}
         title={t('plugin-admin-nav:dashboard')}
@@ -443,7 +449,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
 
       {/* Dashboard link */}
       <Link
-        href="/admin"
+        href={adminHref()}
         prefetch={false}
         className={`admin-nav__dashboard-link${isDashboard ? ' admin-nav__dashboard-link--active' : ''}`}
       >
@@ -584,11 +590,11 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
     <>
       <StyleInjector />
       <div
-        data-admin-nav=""
-        className={`admin-nav${railCollapsed ? ' admin-nav--rail' : ''}${isLoaded ? '' : ' admin-nav--loading'}`}
+        data-admin-nav={isEmpty ? 'empty' : ''}
+        className={`admin-nav${showRail ? ' admin-nav--rail' : ''}${isLoaded ? '' : ' admin-nav--loading'}`}
       >
         {/* Header: collapse toggle + brand (hidden in rail; rail has its own expand button) */}
-        {!railCollapsed && (
+        {!showRail && (
           <div className="admin-nav__header">
             <button
               type="button"
@@ -620,7 +626,7 @@ const AdminNavInner: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BAS
           </div>
         )}
 
-        {railCollapsed ? renderRail() : renderFull()}
+        {showRail ? renderRail() : renderFull()}
       </div>
     </>
   )

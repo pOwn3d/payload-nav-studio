@@ -14,6 +14,7 @@ import React from 'react'
  * so `AdminNavInner` is described but never executed and no hook runs.
  */
 vi.mock('@payloadcms/ui', () => ({
+  useConfig: () => ({ config: { routes: { admin: '/admin', api: '/api' } } }),
   useAuth: () => ({ user: null }),
   useTranslation: () => ({ i18n: { fallbackLanguage: 'en', language: 'en' }, t: (k: string) => k }),
 }))

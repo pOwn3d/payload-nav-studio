@@ -86,7 +86,7 @@ const SLUG_ICON_MAP: Record<string, string> = {
 
 /** Guess an icon name from a collection/global slug */
 function guessIcon(slug: string): string {
-  if (SLUG_ICON_MAP[slug]) return SLUG_ICON_MAP[slug]
+  if (Object.hasOwn(SLUG_ICON_MAP, slug)) return SLUG_ICON_MAP[slug]!
 
   // Partial match — check if slug contains a known keyword
   for (const [key, icon] of Object.entries(SLUG_ICON_MAP)) {

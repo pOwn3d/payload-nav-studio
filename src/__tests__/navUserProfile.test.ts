@@ -8,6 +8,7 @@ const user = { id: 1, collection: 'admins', email: 'admin@example.test', availab
 const translation = { t: (key: string) => key, i18n: { language: 'en', fallbackLanguage: 'en' } }
 
 vi.mock('@payloadcms/ui', () => ({
+  useConfig: () => ({ config: { routes: { admin: '/admin', api: '/api' } } }),
   useAuth: () => ({ user, setUser: vi.fn() }),
   useTranslation: () => translation,
 }))

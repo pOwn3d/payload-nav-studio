@@ -8,7 +8,7 @@ import {
 } from '../utils/navLayoutValidation.js'
 import { listRemovedEntries } from '../utils/mergeNavLayout.js'
 import { createNavAccess, restoreUnseenEntries, trimStoredLayout } from '../utils/navPermissions.js'
-import type { NavGroupConfig, NavLayout } from '../types.js'
+import type { NavLayout, NavSource } from '../types.js'
 
 /**
  * Read the JSON body without ever buffering more than `MAX_BODY_BYTES`.
@@ -119,7 +119,7 @@ function getUserId(req: { user?: unknown }): string | number {
  */
 export function createGetPreferencesHandler(
   collectionSlug: string,
-  defaultNav?: NavGroupConfig[],
+  navSource?: NavSource,
 ): PayloadHandler {
   return async (req) => {
     // Authenticated is not enough: these endpoints are admin-panel only.
@@ -142,6 +142,7 @@ export function createGetPreferencesHandler(
       const navLayout = doc?.navLayout
         ? trimStoredLayout(doc.navLayout, await createNavAccess(req))
         : null
+      const defaultNav = typeof navSource === 'function' ? navSource(req) : navSource
       const removed = defaultNav
         ? listRemovedEntries((navLayout as { defaults?: unknown } | null)?.defaults, defaultNav)
         : []

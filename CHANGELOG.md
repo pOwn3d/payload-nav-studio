@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sidebar no longer ends up empty or partial: Payload's own navigation shows when the menu cannot
+  be loaded; `routes.api`, `routes.admin` and Next's `basePath` are followed; label functions are
+  rendered; collections added by later plugins are listed; "Browse by folder" stays visible; an icon
+  named after an `Object` property no longer breaks it. Auto-discovered labels are now Payload's own
+  (usually plural: "Legacies" rather than "Legacy").
 - The navigation applies the same visibility rules everywhere: under a custom `routes.admin`, in
   saved layouts (the stored row is left as it is), and for `admin.hidden` functions and
   `admin.group: false`. Auto-discovered links follow `routes.admin`.

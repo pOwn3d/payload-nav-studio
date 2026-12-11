@@ -90,7 +90,8 @@ export function getIconNames(): string[] {
 
 /** Get the SVG path data for a given icon name */
 export function getIconPath(name: string): string | undefined {
-  return iconPaths[name]
+  // Own keys only: `constructor` and friends are not icons.
+  return Object.hasOwn(iconPaths, name) ? iconPaths[name] : undefined
 }
 
 export { iconPaths }

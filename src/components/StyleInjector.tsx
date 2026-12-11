@@ -111,9 +111,10 @@ const ADMIN_NAV_CSS = `/* ======================================================
    plugin), DefaultNavClient, afterNavLinks and .nav__controls are all direct
    siblings inside .nav__wrap. A general sibling wildcard therefore also hid the
    settings menu, the logout button, and every afterNavLinks component injected
-   by other plugins. */
-[data-admin-nav] ~ .nav-group,
-[data-admin-nav] ~ .browse-by-folder-button {
+   by other plugins.
+   Not when the plugin has no menu to show instead ("empty": the load failed), and
+   never the "Browse by folder" button, which the plugin does not replace. */
+[data-admin-nav]:not([data-admin-nav='empty']) ~ .nav-group {
   display: none !important;
 }
 

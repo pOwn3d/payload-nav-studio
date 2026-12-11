@@ -2,7 +2,7 @@ import type { PayloadHandler } from 'payload'
 import { rateLimit, rateLimitResponse } from '../utils/rateLimiter.js'
 import { requireAdmin } from '../utils/requireAdmin.js'
 import { filterNavByPermissions } from '../utils/navPermissions.js'
-import type { NavGroupConfig, NavChildConfig } from '../types.js'
+import type { NavGroupConfig, NavChildConfig, NavSource } from '../types.js'
 
 /** Extract user ID from request (works with object or primitive) */
 function getUserId(req: { user?: unknown }): string | number {
@@ -33,7 +33,7 @@ function getUserId(req: { user?: unknown }): string | number {
  * leak for a cache keyed on an authenticated identity, which is how stale
  * permissions get served after a role change.
  */
-export function createBadgesHandler(defaultNav: NavGroupConfig[]): PayloadHandler {
+export function createBadgesHandler(navSource: NavSource): PayloadHandler {
   return async (req) => {
     // Badge resolvers run through the Local API without access control:
     // restrict the endpoint to admin-panel users.
@@ -55,6 +55,7 @@ export function createBadgesHandler(defaultNav: NavGroupConfig[]): PayloadHandle
     const tasks: Task[] = []
 
     // Same source of truth as `/default-nav`: resolve only what this user may see.
+    const defaultNav = typeof navSource === 'function' ? navSource(req) : navSource
     const visibleNav = await filterNavByPermissions(defaultNav, req)
 
     for (const group of visibleNav) {

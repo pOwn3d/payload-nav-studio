@@ -18,6 +18,7 @@ const translation = {
 }
 
 vi.mock('@payloadcms/ui', () => ({
+  useConfig: () => ({ config: { routes: { admin: '/admin', api: '/api' } } }),
   useAuth: () => auth,
   useTranslation: () => translation,
 }))

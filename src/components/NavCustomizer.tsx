@@ -20,7 +20,8 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
 import { useAuth } from '@payloadcms/ui'
-import { cacheOwnerKey, useNavPreferences, DEFAULT_BASE_PATH } from '../hooks/useNavPreferences.js'
+import { cacheOwnerKey, useNavPreferences } from '../hooks/useNavPreferences.js'
+import { useAdminRoutes } from '../hooks/useAdminRoutes.js'
 import { SortableGroup } from './SortableGroup.js'
 import { SortableItem } from './SortableItem.js'
 import { GroupEditor } from './GroupEditor.js'
@@ -147,7 +148,8 @@ function navReducer(state: NavState, action: NavAction): NavState {
  * editing labels/icons/URLs, creating new groups/items.
  * Features: undo/redo, search/filter, import/export, bulk show/hide.
  */
-export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFAULT_BASE_PATH }) => {
+export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpointsPath }) => {
+  const { adminHref, endpoints: basePath } = useAdminRoutes(endpointsPath)
   const { t, i18n } = usePluginTranslation()
   // Same viewer-scoped cache as the sidebar — see AdminNav.
   const { user } = useAuth()
@@ -828,7 +830,7 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
         <NavItemEditor
           item={{
             id: crypto.randomUUID(),
-            href: '/admin/',
+            href: adminHref('/'),
             label: t('plugin-admin-nav:newLink'),
             icon: 'file-text',
             visible: true,
