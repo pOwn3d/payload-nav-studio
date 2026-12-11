@@ -67,6 +67,11 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 - Each admin user has their own navigation layout
 - Preferences are stored in a dedicated Payload collection
 - Changes persist across sessions and devices
+- A change to the default nav (a new collection, for instance) is merged into each stored layout:
+  order, labels, visibility and the user's own entries are kept, new entries are appended and removed
+  ones disappear. Nothing is deleted server-side; only *Reset* removes a stored layout. Layouts saved
+  with 0.19.1 or earlier keep removed entries until the user deletes them, and show entries the user
+  had deleted again, until their next save
 - One-click reset to defaults
 - Collapsed groups are remembered per user
 
@@ -470,7 +475,8 @@ interface NavChildConfig extends Omit<NavItemConfig, 'children'> {
 ```ts
 interface NavLayout {
   groups: NavGroupConfig[]  // Ordered list of groups
-  version: number           // Structural fingerprint used for preference migration
+  version: number           // Fingerprint of the default nav the layout was saved against
+  defaults?: Record<string, string> // Entries of that default, used to merge later changes
 }
 ```
 

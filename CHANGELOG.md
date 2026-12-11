@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `users`, and the sidebar's availability menu updates the logged-in account's own collection.
   Installs whose admin user collection is not `users` must empty the stored preferences and migrate:
   see *Upgrading* in the README.
+- **A change to the default nav no longer resets stored layouts.** It is merged into them: the user's
+  order, labels, visibility and own entries are kept, new entries are appended, removed ones
+  disappear. `resolveLayout` no longer returns `discardStored`. No schema change.
+
+### Fixed
+
+- Collapsed groups saved without a custom layout are no longer dropped on the next load.
 
 ## [0.19.1] - 2026-09-29
 

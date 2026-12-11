@@ -25,7 +25,7 @@ export function resolveLabel(
 /**
  * Compute a numeric fingerprint from a nav structure.
  * Used to detect when the defaultNav config has changed so that
- * stale per-user preferences can be automatically reset.
+ * stored layouts can be merged with it.
  *
  * The fingerprint is a simple djb2 hash of the serialized group/item IDs and hrefs.
  * It is intentionally NOT a cryptographic hash — just a fast structural signature.

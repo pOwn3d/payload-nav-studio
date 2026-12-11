@@ -29,10 +29,9 @@ describe('resolveLayout — arbitrage entre la nav par défaut et la nav personn
 
     expect(result.layout).toBe(storedGroups)
     expect(result.isCustom).toBe(true)
-    expect(result.discardStored).toBe(false)
   })
 
-  it('jette la personnalisation quand la structure de la nav a changé', () => {
+  it('fusionne la personnalisation quand la structure de la nav a changé', () => {
     const result = resolveLayout({
       storedVersion: 42,
       currentVersion: 43,
@@ -40,9 +39,8 @@ describe('resolveLayout — arbitrage entre la nav par défaut et la nav personn
       defaultNav,
     })
 
-    expect(result.layout).toBe(defaultNav)
-    expect(result.isCustom).toBe(false)
-    expect(result.discardStored).toBe(true)
+    expect(result.layout.map((g) => g.id)).toEqual(['mine', 'content'])
+    expect(result.isCustom).toBe(true)
   })
 
   it("ne jette JAMAIS la personnalisation quand la version courante est inconnue", () => {
@@ -57,7 +55,6 @@ describe('resolveLayout — arbitrage entre la nav par défaut et la nav personn
 
     expect(result.layout).toBe(storedGroups)
     expect(result.isCustom).toBe(true)
-    expect(result.discardStored).toBe(false)
   })
 
   it("conserve une personnalisation enregistrée avant l'existence du versionnage", () => {
@@ -69,7 +66,6 @@ describe('resolveLayout — arbitrage entre la nav par défaut et la nav personn
     })
 
     expect(result.layout).toBe(storedGroups)
-    expect(result.discardStored).toBe(false)
   })
 
   it('traite la version 0 comme une version légitime, pas comme une absence', () => {
@@ -82,11 +78,10 @@ describe('resolveLayout — arbitrage entre la nav par défaut et la nav personn
       defaultNav,
     })
 
-    expect(same.discardStored).toBe(false)
     expect(same.layout).toBe(storedGroups)
   })
 
-  it('détecte bien une migration depuis la version 0 vers une autre', () => {
+  it('détecte bien un changement depuis la version 0 vers une autre', () => {
     const migrated = resolveLayout({
       storedVersion: 0,
       currentVersion: 7,
@@ -94,11 +89,10 @@ describe('resolveLayout — arbitrage entre la nav par défaut et la nav personn
       defaultNav,
     })
 
-    expect(migrated.discardStored).toBe(true)
-    expect(migrated.layout).toBe(defaultNav)
+    expect(migrated.layout.map((g) => g.id)).toEqual(['mine', 'content'])
   })
 
-  it("affiche la nav par défaut, sans migration, quand l'utilisateur n'a rien personnalisé", () => {
+  it("affiche la nav par défaut, sans fusion, quand l'utilisateur n'a rien personnalisé", () => {
     const result = resolveLayout({
       storedVersion: null,
       currentVersion: 43,
@@ -108,6 +102,5 @@ describe('resolveLayout — arbitrage entre la nav par défaut et la nav personn
 
     expect(result.layout).toBe(defaultNav)
     expect(result.isCustom).toBe(false)
-    expect(result.discardStored).toBe(false)
   })
 })

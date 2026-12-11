@@ -73,8 +73,10 @@ export interface NavGroupConfig {
 export interface NavLayout {
   /** Ordered list of navigation groups */
   groups: NavGroupConfig[]
-  /** Schema version for future migrations */
+  /** Fingerprint of the default nav the layout was saved against */
   version: number
+  /** Entries of that default (key → href), used to merge later changes */
+  defaults?: Record<string, string>
 }
 
 /**

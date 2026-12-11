@@ -128,6 +128,7 @@ export default defineConfig([
       // entries import has to be an entry itself or the emitted relative import
       // points at a file that was never written.
       'src/utils/navLayoutValidation.ts',
+      'src/utils/mergeNavLayout.ts',
       'src/types.ts',
       'src/translations/keys.ts',
       'src/translations/en.ts',

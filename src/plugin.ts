@@ -143,9 +143,8 @@ export const adminNavPlugin =
     const rawDefaultNav = safeConfig.defaultNav ?? autoDiscoverNav(incomingConfig)
     const defaultNav = dedupeNavItems(rawDefaultNav)
 
-    // Compute a structural fingerprint of the defaultNav for preference migration.
-    // When the nav structure changes, stored preferences with an old version
-    // are automatically reset so users get the updated navigation.
+    // Compute a structural fingerprint of the defaultNav. A stored layout with
+    // another version is merged with the current default on load.
     const navVersion = computeNavFingerprint(defaultNav)
 
     // 1. Merge i18n translations
