@@ -5,6 +5,15 @@ All notable changes to `@consilioweb/payload-admin-nav` will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Preferences belong to `config.admin.user`.** `userCollectionSlug` now defaults to it instead of
+  `users`, and the sidebar's availability menu updates the logged-in account's own collection.
+  Installs whose admin user collection is not `users` must empty the stored preferences and migrate:
+  see *Upgrading* in the README.
+
 ## [0.19.1] - 2026-09-29
 
 Maintenance release. No change to the plugin's runtime code, options or schema: nothing to migrate.

@@ -119,8 +119,8 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
   cookie. Anyone who is not an admin-panel user is sent to `admin.routes.unauthorized` instead of
   receiving the admin shell and the full client config
 - The preferences collection applies the same rule on its own REST route: every operation requires
-  the caller to belong to `userCollectionSlug`, so an account authenticated against another auth
-  collection (customers, members) is refused even when its numeric id matches an administrator's
+  the caller to belong to `config.admin.user`, so an account authenticated against another auth
+  collection (customers, members) is refused
 - When permission computation fails (a host access function that throws), every entry pointing at a
   registered collection or global is hidden instead of shown, and the failure is logged
 
@@ -312,7 +312,7 @@ adminNavPlugin({
   defaultNav: [],                           // Optional — auto-discovered if omitted
   afterNav: [],                             // Component paths rendered after the nav
   collectionSlug: 'admin-nav-preferences',  // Preferences collection slug
-  userCollectionSlug: 'users',              // User collection for the relationship
+  userCollectionSlug: undefined,            // Defaults to config.admin.user — leave unset
   endpointBasePath: '/admin-nav',           // API endpoint prefix — keep the default
   addCustomizerView: true,                  // Add the /admin/nav-customizer view
   navComponentPath: undefined,              // Override the AdminNav component path
@@ -328,7 +328,7 @@ adminNavPlugin({
 | `defaultNav` | `NavGroupConfig[]` | auto-discovered | Initial sidebar structure. When omitted, collections, globals and views are discovered from the Payload config |
 | `afterNav` | `string[]` | `[]` | Component paths appended to `admin.components.afterNavLinks` |
 | `collectionSlug` | `string` | `'admin-nav-preferences'` | Slug of the preferences collection |
-| `userCollectionSlug` | `string` | `'users'` | User collection targeted by the `user` relationship |
+| `userCollectionSlug` | `string` | `config.admin.user` | Auth collection targeted by the `user` relationship. Leave it unset: any other value than `config.admin.user` closes the collection's REST route and logs a warning |
 | `endpointBasePath` | `string` | `'/admin-nav'` | Base path of the API endpoints. Keep the default — see the warning below |
 | `addCustomizerView` | `boolean` | `true` | Register the Nav Customizer view at `/admin/nav-customizer` |
 | `navComponentPath` | `string` | `'@consilioweb/payload-admin-nav/client#AdminNav'` | Override the `beforeNavLinks` component path — useful for `file:` / `link:` installs, where webpack RSC resolution needs a local wrapper re-exporting `AdminNav` |
@@ -701,7 +701,7 @@ by `NavItemEditor`.
 
 | Slug | Role | Access |
 |------|------|--------|
-| `admin-nav-preferences` (configurable) | One row per user: `user`, `navLayout` (JSON), `collapsedGroups` (JSON), `version` | Every operation requires the caller to belong to `userCollectionSlug`; `read` / `update` / `delete` are then restricted to the row whose `user` is the requester. `user` is set server-side and is not writable from a request. `navLayout` and `collapsedGroups` are validated on write with the same rules as the PATCH endpoint. Hidden from the admin UI (`admin.hidden: true`) |
+| `admin-nav-preferences` (configurable) | One row per user: `user`, `navLayout` (JSON), `collapsedGroups` (JSON), `version` | Every operation requires the caller to belong to `config.admin.user`; `read` / `update` / `delete` are then restricted to the row whose `user` is the requester. `user` is set server-side and is not writable from a request. `navLayout` and `collapsedGroups` are validated on write with the same rules as the PATCH endpoint. Hidden from the admin UI (`admin.hidden: true`) |
 
 ## Components and Hooks
 
@@ -902,13 +902,35 @@ your own collections.
 - **In production**, run `payload migrate:create` then `payload migrate` — never `push`. It is skipped
   as soon as `NODE_ENV=production`, and mixing a pushed schema with migrations makes Drizzle warn
   about data loss.
-- **Every release** states in its *Upgrading* section whether it changes the schema. To date none has.
+- **Every release** states in its *Upgrading* section whether it changes the schema.
 
 ## Upgrading
 
-**No schema change.** No migration to generate for any release of this plugin so far: the
-`admin-nav-preferences` collection has had the same four fields — `user`, `navLayout`,
-`collapsedGroups`, `version` — since `0.12.1`. Everything below is behaviour, access rules and data.
+The `admin-nav-preferences` collection has had the same four fields — `user`, `navLayout`,
+`collapsedGroups`, `version` — since `0.12.1`. The only schema change is the target of `user` for the
+installs described just below; everything else is behaviour, access rules and data.
+
+### 0.19.1 → next release
+
+The preferences now belong to `config.admin.user` (they defaulted to `users`).
+
+**Nothing to do** when your admin user collection is `users`, or when you already pass
+`userCollectionSlug` with the same value as `admin.user`.
+
+**Action required** when `admin.user` is another collection and `userCollectionSlug` is unset or
+differs from it. The stored rows cannot be attributed to an account, so they are not migrated:
+users get the default navigation back.
+
+1. Remove `userCollectionSlug` from the plugin options if you pass it.
+2. Back up the database, then empty the preferences table (`admin_nav_preferences`, or the
+   `admin-nav-preferences` collection on MongoDB; adapt the name if you set `collectionSlug`)
+   **before** migrating: the migration would otherwise carry the old ids over to the new relation.
+3. SQLite / Postgres: run `payload migrate:create` then `payload migrate`, which repoints the
+   `user_id` foreign key to your admin collection. With `push` in development there is nothing to run.
+
+If you changed your availability from the sidebar and also have a `users` collection with an
+`availability` field, check those values: the change was sent to `users` instead of your admin
+collection.
 
 ### 0.17.x → 0.18.0
 

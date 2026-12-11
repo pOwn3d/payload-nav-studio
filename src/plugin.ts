@@ -122,7 +122,19 @@ export const adminNavPlugin =
     const config = { ...incomingConfig }
     const safeConfig = pluginConfig ?? {}
     const collectionSlug = safeConfig.collectionSlug ?? 'admin-nav-preferences'
-    const userCollectionSlug = safeConfig.userCollectionSlug ?? 'users'
+    // Same resolution as Payload's own sanitization, which runs after plugins:
+    // `admin.user`, else the first auth collection, else the built-in `users`.
+    const adminUserSlug =
+      incomingConfig.admin?.user ??
+      incomingConfig.collections?.find((collection) => Boolean(collection.auth))?.slug ??
+      'users'
+    const userCollectionSlug = safeConfig.userCollectionSlug ?? adminUserSlug
+    if (userCollectionSlug !== adminUserSlug) {
+      console.warn(
+        `[admin-nav] userCollectionSlug "${userCollectionSlug}" is not the admin user collection ` +
+          `"${adminUserSlug}": remove the option and follow "Upgrading" in the README.`,
+      )
+    }
     const basePath = safeConfig.endpointBasePath ?? '/admin-nav'
 
     // Resolve defaultNav: use provided config or auto-discover from Payload config.

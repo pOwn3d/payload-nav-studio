@@ -14,8 +14,13 @@ import {
  * `requireAdmin`, which compares `user.collection`; the collection never had the
  * equivalent, so the REST route was a way around both the access rules and the
  * payload validation.
+ *
+ * The stored owner is a bare id, so it only names the requester when their
+ * collection is both the relation target and the admin one (`admin.user`).
  */
 function isOwnerCollection(req: PayloadRequest, userCollectionSlug: string): boolean {
+  const adminUserSlug = req.payload?.config?.admin?.user
+  if (adminUserSlug && adminUserSlug !== userCollectionSlug) return false
   return Boolean(req.user) && req.user?.collection === userCollectionSlug
 }
 

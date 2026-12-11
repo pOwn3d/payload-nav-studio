@@ -125,7 +125,10 @@ export interface AdminNavPluginConfig {
   afterNav?: string[]
   /** Collection slug for preferences storage (default: 'admin-nav-preferences') */
   collectionSlug?: string
-  /** User collection slug to create the relationship (default: 'users') */
+  /**
+   * Auth collection that owns the preferences. Leave it unset: it defaults to
+   * `admin.user`, the only collection the plugin serves.
+   */
   userCollectionSlug?: string
   /** Base path for API endpoints (default: '/admin-nav') */
   endpointBasePath?: string
