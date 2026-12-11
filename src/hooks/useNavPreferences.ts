@@ -71,6 +71,11 @@ interface UseNavPreferencesReturn {
   layout: NavGroupConfig[]
   /** Whether the layout is loaded */
   isLoaded: boolean
+  /**
+   * Outcome of the last read from the server. `isLoaded` also turns true on a
+   * cached or failed load; only `'ready'` means `layout` is what is stored.
+   */
+  serverStatus: 'loading' | 'ready' | 'error'
   /** Whether a save/reset operation is in progress */
   isSaving: boolean
   /** Whether the current layout differs from default */
@@ -302,6 +307,8 @@ export function useNavPreferences(
    * permission-filtered nav to the next.
    */
   ownerKey: string | null = null,
+  /** `revalidate`: read the server on mount even when the cache is fresh. */
+  { revalidate = false }: { revalidate?: boolean } = {},
 ): UseNavPreferencesReturn {
   // Use module cache if available (SPA re-mount), otherwise empty (SSR-safe)
   const ownedLayout = moduleCacheOwnedBy(ownerKey)
@@ -310,6 +317,7 @@ export function useNavPreferences(
     ownedLayout ? _cachedDefaultNav ?? [] : [],
   )
   const [isLoaded, setIsLoaded] = useState(ownedLayout !== null)
+  const [serverStatus, setServerStatus] = useState<UseNavPreferencesReturn['serverStatus']>('loading')
   const [isSaving, setIsSaving] = useState(false)
   const [isCustom, setIsCustom] = useState(ownedLayout ? _cachedIsCustom ?? false : false)
   const [collapsedGroups, setCollapsedGroupsState] = useState<string[]>(
@@ -336,6 +344,7 @@ export function useNavPreferences(
 
       if (!defaultRes.ok || !prefsRes.ok) {
         console.warn('[admin-nav] Failed to fetch nav config')
+        setServerStatus('error')
         setIsLoaded(true)
         return
       }
@@ -380,6 +389,7 @@ export function useNavPreferences(
 
       setLayout(newLayout)
       setIsCustom(newIsCustom)
+      setServerStatus('ready')
       setIsLoaded(true)
 
       // Persist to both caches for instant render
@@ -387,6 +397,7 @@ export function useNavPreferences(
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         console.warn('[admin-nav] Error loading preferences:', err)
+        setServerStatus('error')
         setIsLoaded(true)
       }
     }
@@ -421,14 +432,14 @@ export function useNavPreferences(
     }
 
     // Skip server fetch if cache is fresh (< TTL) — and only if it is ours.
-    if (moduleCacheOwnedBy(ownerKey) && isCacheFresh(ownerKey, Date.now())) {
+    if (!revalidate && moduleCacheOwnedBy(ownerKey) && isCacheFresh(ownerKey, Date.now())) {
       return () => { abortRef.current?.abort() }
     }
 
     // Fetch in background to stay in sync with server
     loadPreferences()
     return () => { abortRef.current?.abort() }
-  }, [loadPreferences, ownerKey])
+  }, [loadPreferences, ownerKey, revalidate])
 
   const save = useCallback(async (groups: NavGroupConfig[]): Promise<boolean> => {
     setIsSaving(true)
@@ -537,6 +548,7 @@ export function useNavPreferences(
   return {
     layout,
     isLoaded,
+    serverStatus,
     isSaving,
     isCustom,
     save,

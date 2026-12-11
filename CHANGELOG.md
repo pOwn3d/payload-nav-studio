@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Collapsed groups saved without a custom layout are no longer dropped on the next load.
+- The customizer no longer saves over data it did not load: it reads the server before editing, even
+  with a fresh tab cache, and disables *Save* with a message when that read fails.
+  `useNavPreferences` gains `serverStatus` and a `revalidate` option.
+- Per-language sub-item labels are no longer turned into a single string, and the editors offer every
+  admin language.
 
 ## [0.19.1] - 2026-09-29
 

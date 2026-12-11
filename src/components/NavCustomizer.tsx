@@ -151,9 +151,12 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
   const { t, i18n } = usePluginTranslation()
   // Same viewer-scoped cache as the sidebar — see AdminNav.
   const { user } = useAuth()
-  const { layout, isLoaded, isSaving, isCustom, save, reset } = useNavPreferences(
+  // The editor writes back everything it shows, so it only ever starts from
+  // what the server just answered, never from the tab cache.
+  const { layout, serverStatus, isSaving, isCustom, save, reset } = useNavPreferences(
     basePath,
     cacheOwnerKey(user),
+    { revalidate: true },
   )
   const [navState, dispatch] = useReducer(navReducer, initialNavState)
   const { groups, undoStack, redoStack } = navState
@@ -244,11 +247,11 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
 
   // Initialize groups from loaded layout
   React.useEffect(() => {
-    if (isLoaded && layout.length > 0 && !initialized) {
+    if (serverStatus === 'ready' && layout.length > 0 && !initialized) {
       dispatch({ type: 'INIT', groups: cloneGroups(layout) })
       setInitialized(true)
     }
-  }, [isLoaded, layout, initialized])
+  }, [serverStatus, layout, initialized])
 
   // ── beforeunload guard ──
   useEffect(() => {
@@ -572,10 +575,31 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath = DEFA
 
   // ── Render ──
 
-  if (!isLoaded) {
+  if (serverStatus === 'loading') {
     return (
       <div className="admin-nav-customizer">
         <p className="admin-nav-customizer__no-results">{t('plugin-admin-nav:loading')}</p>
+      </div>
+    )
+  }
+
+  if (serverStatus === 'error') {
+    return (
+      <div className="admin-nav-customizer">
+        <div className="admin-nav-customizer__header">
+          <h1 className="admin-nav-customizer__title">{t('plugin-admin-nav:customizeTitle')}</h1>
+          <div className="admin-nav-customizer__actions">
+            <button type="button" className="admin-nav-btn--primary" disabled>
+              {t('plugin-admin-nav:save')}
+            </button>
+          </div>
+        </div>
+        <p
+          className="admin-nav-customizer__no-results admin-nav-customizer__no-results--error"
+          role="alert"
+        >
+          {t('plugin-admin-nav:loadError')}
+        </p>
       </div>
     )
   }

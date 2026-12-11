@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useState } from 'react'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
 import type { NavGroupConfig, LocalizedString } from '../types.js'
-import { isMultiLang, resolveLabel } from '../utils.js'
+import { isMultiLang, labelLanguages, resolveLabel, trimLabel } from '../utils.js'
 
 interface GroupEditorProps {
   group?: NavGroupConfig
@@ -12,7 +12,7 @@ interface GroupEditorProps {
 }
 
 export const GroupEditor: React.FC<GroupEditorProps> = ({ group, onSave, onCancel }) => {
-  const { t, i18n } = usePluginTranslation()
+  const { t, i18n, languageOptions } = usePluginTranslation()
   const isNew = !group
 
   // Multi-lang state
@@ -41,17 +41,7 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({ group, onSave, onCance
     return title
   }
 
-  const getFinalTitle = (): LocalizedString => {
-    if (useMultiLang) {
-      // Filter empty values
-      const filtered: Record<string, string> = {}
-      for (const [k, v] of Object.entries(titleRecord)) {
-        if (v.trim()) filtered[k] = v.trim()
-      }
-      return Object.keys(filtered).length > 0 ? filtered : ''
-    }
-    return title.trim()
-  }
+  const getFinalTitle = (): LocalizedString => trimLabel(useMultiLang ? titleRecord : title)
 
   const handleSave = () => {
     const finalTitle = getFinalTitle()
@@ -70,9 +60,7 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({ group, onSave, onCance
 
   const resolvedTitle = getResolvedTitle()
 
-  // Available languages from Payload i18n (i18next exposes .languages at runtime)
-  const i18nLanguages = (i18n as unknown as { languages?: string[] }).languages
-  const availableLangs = i18nLanguages?.filter((l) => l !== 'cimode') || [i18n.language]
+  const availableLangs = labelLanguages(languageOptions, i18n.language, titleRecord)
 
   // `useId()` rather than literal ids: two editors can be mounted at once and
   // duplicated ids break the `htmlFor` association they exist to create.

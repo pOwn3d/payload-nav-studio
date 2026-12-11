@@ -28,6 +28,7 @@ export type PluginAdminNavTranslationKeys =
   | 'plugin-admin-nav:saving'
   | 'plugin-admin-nav:savedSuccess'
   | 'plugin-admin-nav:saveError'
+  | 'plugin-admin-nav:loadError'
   | 'plugin-admin-nav:resetSuccess'
   | 'plugin-admin-nav:resetError'
   | 'plugin-admin-nav:dndHint'

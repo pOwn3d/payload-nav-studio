@@ -4,7 +4,7 @@ import React, { useEffect, useId, useState } from 'react'
 import { IconPicker } from './IconPicker.js'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
 import type { NavItemConfig, LocalizedString } from '../types.js'
-import { isMultiLang, isSafeHref, resolveLabel } from '../utils.js'
+import { isMultiLang, isSafeHref, labelLanguages, resolveLabel, trimLabel } from '../utils.js'
 
 interface NavItemEditorProps {
   item: NavItemConfig
@@ -13,7 +13,7 @@ interface NavItemEditorProps {
 }
 
 export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCancel }) => {
-  const { t, i18n } = usePluginTranslation()
+  const { t, i18n, languageOptions } = usePluginTranslation()
 
   // Multi-lang state for label
   const [useMultiLang, setUseMultiLang] = useState(() => isMultiLang(item.label))
@@ -30,27 +30,17 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
   const [showIconPicker, setShowIconPicker] = useState(false)
   const [children, setChildren] = useState<NavItemConfig[]>(item.children || [])
   const [editingChildIndex, setEditingChildIndex] = useState<number | null>(null)
-  const [childDraft, setChildDraft] = useState<{ label: string; href: string; icon: string }>({ label: '', href: '', icon: '#888888' })
+  const [childDraft, setChildDraft] = useState<{ label: LocalizedString; href: string; icon: string }>({ label: '', href: '', icon: '#888888' })
 
   const getResolvedLabel = (): string => {
     if (useMultiLang) return labelRecord[i18n.language] || Object.values(labelRecord).find(Boolean) || ''
     return label
   }
 
-  const getFinalLabel = (): LocalizedString => {
-    if (useMultiLang) {
-      const filtered: Record<string, string> = {}
-      for (const [k, v] of Object.entries(labelRecord)) {
-        if (v.trim()) filtered[k] = v.trim()
-      }
-      return Object.keys(filtered).length > 0 ? filtered : ''
-    }
-    return label.trim()
-  }
+  const getFinalLabel = (): LocalizedString => trimLabel(useMultiLang ? labelRecord : label)
 
-  // Available languages from Payload i18n (i18next exposes .languages at runtime)
-  const i18nLanguages = (i18n as unknown as { languages?: string[] }).languages
-  const availableLangs = i18nLanguages?.filter((l) => l !== 'cimode') || [i18n.language]
+  const availableLangs = labelLanguages(languageOptions, i18n.language, labelRecord)
+  const childLangs = labelLanguages(languageOptions, i18n.language, childDraft.label)
 
   const handleSave = () => {
     // Same rule as the server-side validator (isSafeHref): relative paths only.
@@ -80,14 +70,14 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
     }
     setChildren([...children, newChild])
     setEditingChildIndex(children.length)
-    setChildDraft({ label: '', href: '', icon: '#888888' })
+    setChildDraft({ label: useMultiLang ? {} : '', href: '', icon: '#888888' })
   }
 
   const startEditChild = (index: number) => {
     const child = children[index]
     setEditingChildIndex(index)
     setChildDraft({
-      label: resolveLabel(child.label, i18n.language, i18n.fallbackLanguage as string),
+      label: child.label,
       href: child.href,
       icon: child.icon,
     })
@@ -95,7 +85,7 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
 
   const saveChild = () => {
     if (editingChildIndex === null) return
-    const trimmedLabel = childDraft.label.trim()
+    const trimmedLabel = trimLabel(childDraft.label)
     const trimmedHref = childDraft.href.trim()
     if (!trimmedLabel) {
       // If label is empty, remove the child (was a cancelled new child)
@@ -349,9 +339,38 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
               {editingChildIndex === index && (
                 <div className="admin-nav-submenus__edit-form">
                   <div className="admin-nav-submenus__edit-field">
-                    <label className="admin-nav-submenus__edit-label" htmlFor={childLabelId}>{t('plugin-admin-nav:labelField')}</label>
-                    <input type="text" id={childLabelId} value={childDraft.label} onChange={(e) => setChildDraft({ ...childDraft, label: e.target.value })}
-                      className="admin-nav-submenus__edit-input" autoFocus placeholder={t('plugin-admin-nav:childLabelPlaceholder')} />
+                    <label
+                      className="admin-nav-submenus__edit-label"
+                      htmlFor={isMultiLang(childDraft.label) ? `${childLabelId}-${childLangs[0]}` : childLabelId}
+                    >
+                      {t('plugin-admin-nav:labelField')}
+                    </label>
+                    {isMultiLang(childDraft.label) ? (
+                      <div className="admin-nav-modal__multilang-fields">
+                        {childLangs.map((lang) => (
+                          <div key={lang} className="admin-nav-modal__lang-row">
+                            <label className="admin-nav-modal__lang-code" htmlFor={`${childLabelId}-${lang}`}>{lang}</label>
+                            <input
+                              type="text"
+                              id={`${childLabelId}-${lang}`}
+                              aria-label={`${t('plugin-admin-nav:labelField')} (${lang})`}
+                              value={(childDraft.label as Record<string, string>)[lang] || ''}
+                              onChange={(e) =>
+                                setChildDraft({
+                                  ...childDraft,
+                                  label: { ...(childDraft.label as Record<string, string>), [lang]: e.target.value },
+                                })
+                              }
+                              className="admin-nav-submenus__edit-input"
+                              autoFocus={lang === i18n.language}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <input type="text" id={childLabelId} value={childDraft.label} onChange={(e) => setChildDraft({ ...childDraft, label: e.target.value })}
+                        className="admin-nav-submenus__edit-input" autoFocus placeholder={t('plugin-admin-nav:childLabelPlaceholder')} />
+                    )}
                   </div>
                   <div className="admin-nav-submenus__edit-field">
                     <label className="admin-nav-submenus__edit-label" htmlFor={childHrefId}>{t('plugin-admin-nav:urlField')}</label>

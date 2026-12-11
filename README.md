@@ -595,7 +595,8 @@ adminNavPlugin({
 ```
 
 The item and group editors include a **Multi-lang** toggle. When a label is already a
-`Record<string, string>`, the editor opens in multi-lang mode automatically.
+`Record<string, string>`, the editor opens in multi-lang mode automatically. It offers one field per
+admin language (plus any the label already carries), for sub-items too.
 
 ### Utilities
 
@@ -770,7 +771,8 @@ function MyComponent() {
 | Property | Type | Description |
 |----------|------|-------------|
 | `layout` | `NavGroupConfig[]` | Current navigation layout (the user's, or the default one) |
-| `isLoaded` | `boolean` | Whether preferences have been fetched |
+| `isLoaded` | `boolean` | Whether there is something to render — also `true` on a cached or failed load |
+| `serverStatus` | `'loading' \| 'ready' \| 'error'` | Outcome of the last server read. Check for `'ready'` before offering to save |
 | `isSaving` | `boolean` | Whether a save or reset is in progress |
 | `isCustom` | `boolean` | Whether the layout differs from the default |
 | `save` | `(groups: NavGroupConfig[]) => Promise<boolean>` | Persist a layout. Returns `false` when nothing was written — including when the nav version could not be resolved |
@@ -781,7 +783,8 @@ function MyComponent() {
 
 `save()` and `reset()` return a boolean: check it before showing a success state.
 
-The hook takes two optional arguments — `useNavPreferences(basePath = '/api/admin-nav', ownerKey = null)`.
+The hook takes three optional arguments —
+`useNavPreferences(basePath = '/api/admin-nav', ownerKey = null, { revalidate = false })`.
 
 - `basePath` — the `/api`-prefixed base of the plugin endpoints. Pass it only if you changed
   `endpointBasePath`, which also requires replacing the bundled nav component (see
@@ -790,6 +793,8 @@ The hook takes two optional arguments — `useNavPreferences(basePath = '/api/ad
   `useAuth()`; the bundled components already do. Left out, the hook caches nothing and fetches on
   every mount, because an unowned cache entry could not be refused to the next account signing in
   from the same tab.
+- `revalidate` — read the server on mount even when the cache is fresh. Set it for anything that
+  writes the layout back.
 
 ```tsx
 import { useAuth } from '@payloadcms/ui'
@@ -810,7 +815,8 @@ The hook uses a two-tier cache for instant rendering with no flash:
 
 On the server the module variables are always `null`, matching the client's initial state. After the
 first successful fetch both caches are populated, and a fetch is skipped entirely while the cache is
-younger than 60 seconds.
+younger than 60 seconds — except in the customizer, which always edits what the server just answered
+and disables *Save* when that read fails.
 
 Both tiers are stamped with the viewer they were filled for (`ownerKey`) and are neither read nor
 reused by anybody else. Neither tier is scoped to a Payload session — `sessionStorage` lives as long

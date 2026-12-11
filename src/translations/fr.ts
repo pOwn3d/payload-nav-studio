@@ -35,6 +35,8 @@ export const fr = {
     saving: 'Enregistrement…',
     savedSuccess: 'Navigation sauvegardée !',
     saveError: 'Erreur lors de la sauvegarde',
+    loadError:
+      'Impossible de charger votre navigation : la sauvegarde est désactivée. Rechargez la page pour réessayer.',
     resetSuccess: 'Navigation réinitialisée',
     resetError: 'Erreur lors de la réinitialisation',
     dndHint:

@@ -902,6 +902,10 @@ html:has(.admin-nav--rail) .nav__scroll {
   padding: 20px 0;
 }
 
+.admin-nav-customizer__no-results--error {
+  color: var(--theme-text);
+}
+
 .admin-nav-customizer__drag-overlay {
   padding: 8px 16px;
   border-radius: var(--admin-nav-radius);

@@ -1,4 +1,4 @@
-import type { NavGroupConfig, NavItemConfig } from './types.js'
+import type { LocalizedString, NavGroupConfig, NavItemConfig } from './types.js'
 
 /**
  * Check if a label is a multi-language record.
@@ -20,6 +20,28 @@ export function resolveLabel(
 ): string {
   if (typeof label === 'string') return label
   return label[lang] ?? (fallback ? label[fallback] : undefined) ?? Object.values(label)[0] ?? ''
+}
+
+/**
+ * Languages an editor offers for a label: the admin's (`languageOptions`), the
+ * current one, and any the label already carries.
+ */
+export function labelLanguages(
+  options: ReadonlyArray<{ value: string }> | undefined,
+  current: string,
+  label: LocalizedString,
+): string[] {
+  const codes = (options ?? []).map((option) => option.value)
+  return [...new Set([...codes, current, ...(isMultiLang(label) ? Object.keys(label) : [])])]
+}
+
+/** Trim a label; a per-language record loses its empty entries, `''` when none is left. */
+export function trimLabel(label: LocalizedString): LocalizedString {
+  if (!isMultiLang(label)) return label.trim()
+  const kept = Object.entries(label)
+    .map(([lang, value]) => [lang, value.trim()] as const)
+    .filter(([, value]) => value)
+  return kept.length > 0 ? Object.fromEntries(kept) : ''
 }
 
 /**
