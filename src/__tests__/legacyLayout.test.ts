@@ -157,7 +157,8 @@ describe('a menu saved by 0.19.1 under routes.admin = "/cms"', () => {
   it('shows each entry once, with no link left under /admin', async () => {
     const shown = hrefs(await sidebar())
 
-    expect(shown.filter((href) => /^\/admin|invoices|secrets|internals/.test(href))).toEqual([])
+    const hidden = (href: string) => href.startsWith('/admin') || /invoices|secrets|internals/.test(href)
+    expect(shown.filter(hidden)).toEqual([])
     expect(shown).toContain('/cms/collections/pages')
     expect(shown.filter((href) => href === '/cms/collections/pages')).toHaveLength(1)
   })
