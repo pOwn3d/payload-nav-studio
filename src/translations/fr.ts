@@ -26,6 +26,7 @@ export const fr = {
 
     // Titles
     editItem: "Modifier l'item",
+    move: 'Déplacer',
     editGroup: 'Modifier le groupe',
     newGroup: 'Nouveau groupe',
     customizeTitle: 'Personnaliser la navigation',

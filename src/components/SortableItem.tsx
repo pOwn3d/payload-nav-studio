@@ -40,6 +40,7 @@ export const SortableItem: React.FC<SortableItemProps> = React.memo(({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -65,9 +66,18 @@ export const SortableItem: React.FC<SortableItemProps> = React.memo(({
   }
 
   return (
-    <div ref={setNodeRef} className={containerClasses} style={dndStyle} {...attributes} {...listeners}>
-      {/* Drag handle dots */}
-      <GripDotsIcon />
+    // The pointer drags from anywhere on the row. The keyboard only from the handle:
+    // dnd-kit ignores keys whose target is not the activator node.
+    <div ref={setNodeRef} className={containerClasses} style={dndStyle} {...listeners}>
+      <button
+        type="button"
+        ref={setActivatorNodeRef}
+        className="admin-nav-sortable__handle"
+        {...attributes}
+        aria-label={`${t('plugin-admin-nav:move')}: ${resolvedLabel}`}
+      >
+        <GripDotsIcon />
+      </button>
 
       {/* Item icon */}
       {item.icon.startsWith('#') ? (
@@ -89,13 +99,13 @@ export const SortableItem: React.FC<SortableItemProps> = React.memo(({
       )}
 
       {/* Action buttons */}
-      <button className="admin-nav-sortable-item__action-btn" onClick={(e) => { e.stopPropagation(); onToggleVisibility(groupId, item.id) }} title={isHidden ? t('plugin-admin-nav:show') : t('plugin-admin-nav:hide')}>
+      <button className="admin-nav-sortable-item__action-btn" onClick={(e) => { e.stopPropagation(); onToggleVisibility(groupId, item.id) }} title={isHidden ? t('plugin-admin-nav:show') : t('plugin-admin-nav:hide')} aria-label={`${isHidden ? t('plugin-admin-nav:show') : t('plugin-admin-nav:hide')}: ${resolvedLabel}`}>
         {isHidden ? <EyeOffIcon size={12} /> : <EyeIcon size={12} />}
       </button>
-      <button className="admin-nav-sortable-item__action-btn" onClick={(e) => { e.stopPropagation(); onEdit(item, groupId) }} title={t('plugin-admin-nav:edit')}>
+      <button className="admin-nav-sortable-item__action-btn" onClick={(e) => { e.stopPropagation(); onEdit(item, groupId) }} title={t('plugin-admin-nav:edit')} aria-label={`${t('plugin-admin-nav:edit')}: ${resolvedLabel}`}>
         <PencilIcon size={12} />
       </button>
-      <button className="admin-nav-sortable-item__action-btn" onClick={(e) => { e.stopPropagation(); onDelete(groupId, item.id) }} title={t('plugin-admin-nav:delete')}>
+      <button className="admin-nav-sortable-item__action-btn" onClick={(e) => { e.stopPropagation(); onDelete(groupId, item.id) }} title={t('plugin-admin-nav:delete')} aria-label={`${t('plugin-admin-nav:delete')}: ${resolvedLabel}`}>
         <XIcon />
       </button>
     </div>

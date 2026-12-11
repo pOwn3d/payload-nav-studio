@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useEffect, useId, useState } from 'react'
+import React, { useId, useState } from 'react'
+import { useModalDialog } from '../hooks/useModalDialog.js'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
 import type { NavGroupConfig, LocalizedString } from '../types.js'
 import { isMultiLang, labelLanguages, resolveLabel, trimLabel } from '../utils.js'
@@ -69,14 +70,7 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({ group, onSave, onCance
   const idFieldId = `${fieldId}-id`
   const headingId = `${fieldId}-heading`
 
-  // Keyboard parity with the click-outside dismissal below.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancel()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onCancel])
+  const dialogRef = useModalDialog(onCancel)
 
   return (
     // The backdrop closes on its own clicks only; the inner container no longer
@@ -89,16 +83,13 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({ group, onSave, onCance
         if (e.target === e.currentTarget) onCancel()
       }}
     >
-      {/* `role="dialog"` + `aria-labelledby` announce the container and name it.
-          `aria-modal` is deliberately NOT claimed: nothing confines Tab to this
-          subtree yet, and telling assistive technology the rest of the page is
-          inert while it is still reachable by keyboard is worse than saying
-          nothing. Escape closes it, which is the parity the backdrop click
-          was missing. */}
       <div
+        ref={dialogRef}
         className="admin-nav-modal admin-nav-modal--sm"
         role="dialog"
+        aria-modal="true"
         aria-labelledby={headingId}
+        tabIndex={-1}
       >
         <h3 className="admin-nav-modal__title" id={headingId}>
           {isNew ? t('plugin-admin-nav:newGroup') : t('plugin-admin-nav:editGroup')}

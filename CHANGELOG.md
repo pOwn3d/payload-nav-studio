@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The editor works from the keyboard without losing input: the row buttons answer Enter and Space
+  (dragging by keyboard now starts from the handle), Ctrl+Z stays in text fields, Escape closes the
+  innermost panel, dialogs keep the focus and give it back, results are announced, an entry can be
+  dropped on an empty group, identifiers stay unique, and sidebar group titles meet 4.5:1.
 - Changing the availability no longer signs the user out of the panel; a `defaultCollapsed` group can
   be opened and stays open; the sidebar updates as soon as the editor saves or resets; "Jump to" also
   searches collapsed groups, and ⌘K / Ctrl+K opens the rail to reach it. `collapsedGroups` holds `""`

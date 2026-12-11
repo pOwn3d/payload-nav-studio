@@ -48,6 +48,13 @@ function cloneGroups(groups: NavGroupConfig[]): NavGroupConfig[] {
  * nests unchecked children crashes the sidebar (`item.icon.startsWith('#')`),
  * and an unsafe href would only be rejected later, on save.
  */
+/** `id`, or `id-2`, `id-3`… when it is already used. */
+function uniqueId(id: string, taken: ReadonlySet<string>): string {
+  let candidate = id
+  for (let n = 2; taken.has(candidate); n++) candidate = `${id}-${n}`
+  return candidate
+}
+
 function isValidNavEntry(value: unknown, depth: number): boolean {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const entry = value as Partial<NavItemConfig>
@@ -213,6 +220,9 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpo
     const handler = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey
       if (!isMod || e.key.toLowerCase() !== 'z') return
+      // A field has its own undo, and the menu behind a dialog is out of reach.
+      const target = e.target as Element
+      if (target.closest?.('input, textarea, select, [contenteditable], [role="dialog"]')) return
 
       e.preventDefault()
       if (e.shiftKey) {
@@ -301,9 +311,17 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpo
       // Find new items and merge them into existing or new groups
       let addedCount = 0
       const newGroups = cloneGroups(groups)
+      // An entry whose URL was edited keeps its id: the one found again needs another.
+      const itemIds = new Set(groups.flatMap((g) => g.items.map((item) => item.id)))
 
       for (const dGroup of discoveredGroups) {
-        const newItems = dGroup.items.filter((item) => !existingHrefs.has(item.href))
+        const newItems = dGroup.items
+          .filter((item) => !existingHrefs.has(item.href))
+          .map((item) => {
+            const id = uniqueId(item.id, itemIds)
+            itemIds.add(id)
+            return { ...item, id }
+          })
         if (newItems.length === 0) continue
 
         // Try to find an existing group with same id
@@ -383,6 +401,7 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpo
   )
 
   // Custom collision detection: groups only collide with groups, items with items
+  // and with empty groups, which have no item to drop on.
   const collisionDetection: CollisionDetection = useCallback((args) => {
     const activeId = args.active.id as string
 
@@ -396,8 +415,15 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpo
       }
     }
 
-    return closestCenter(args)
-  }, [])
+    const emptyGroups = new Set(groups.filter((g) => g.items.length === 0).map((g) => `group-${g.id}`))
+    return closestCenter({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((container) => {
+        const id = container.id as string
+        return !id.startsWith('group-') || emptyGroups.has(id)
+      }),
+    })
+  }, [groups])
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     setActiveId(event.active.id as string)
@@ -423,6 +449,20 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpo
         if (oldIndex === -1 || newIndex === -1) return prev
         return arrayMove(prev, oldIndex, newIndex)
       })
+      return
+    }
+
+    // Item dropped on an empty group
+    if (activeStr.startsWith('item-') && overStr.startsWith('group-')) {
+      const { groupId, item } = (active.data?.current ?? {}) as { groupId?: string; item?: NavItemConfig }
+      const toGroupId = overStr.replace('group-', '')
+      if (!groupId || !item || groupId === toGroupId) return
+
+      setGroupsWithUndo((prev) => prev.map((g) => {
+        if (g.id === groupId) return { ...g, items: g.items.filter((i) => i.id !== item.id) }
+        if (g.id === toGroupId) return { ...g, items: [...g.items, item] }
+        return g
+      }))
       return
     }
 
@@ -485,16 +525,15 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpo
 
   const saveEditedGroup = useCallback((group: NavGroupConfig) => {
     setGroupsWithUndo((prev) => {
-      const exists = prev.find((g) => g.id === group.id)
-      if (exists) {
+      if (editingGroup) {
         return prev.map((g) => g.id === group.id ? { ...g, title: group.title, defaultCollapsed: group.defaultCollapsed } : g)
       }
-      // New group
-      return [...prev, group]
+      // New group: a name already taken must not overwrite the group holding it.
+      return [...prev, { ...group, id: uniqueId(group.id, new Set(prev.map((g) => g.id))) }]
     })
     setEditingGroup(null)
     setIsCreatingGroup(false)
-  }, [setGroupsWithUndo])
+  }, [editingGroup, setGroupsWithUndo])
 
   // ── Item actions ──
 
@@ -840,8 +879,8 @@ export const NavCustomizer: React.FC<{ basePath?: string }> = ({ basePath: endpo
         />
       )}
 
-      {/* Toast */}
-      <div className={[
+      {/* Toast: a live region, present before it has anything to say. */}
+      <div role="status" className={[
         'admin-nav-toast',
         toast.visible && 'admin-nav-toast--visible',
         toast.isError ? 'admin-nav-toast--error' : 'admin-nav-toast--success',

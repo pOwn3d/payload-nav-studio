@@ -59,7 +59,7 @@ const ADMIN_NAV_CSS = `/* ======================================================
   --nav-text: var(--theme-elevation-800, #3a362f);
   --nav-icon: var(--theme-elevation-500, #7a7468);
   --nav-muted: var(--theme-elevation-450, #9a9389);
-  --nav-section-label: var(--theme-elevation-450, #a89f8f);
+  --nav-section-label: var(--theme-elevation-550, #6f685c);
   --nav-child-text: #5a6b8a; /* sub-item resting color (slate, ink family) */
 
   /* Badges (mono pill, sober) */
@@ -93,7 +93,7 @@ const ADMIN_NAV_CSS = `/* ======================================================
   --nav-text: var(--theme-elevation-800, #cdd2e4);
   --nav-icon: var(--theme-elevation-500, #8b93ad);
   --nav-muted: var(--theme-elevation-450, #6b7388);
-  --nav-section-label: var(--theme-elevation-450, #5d6580);
+  --nav-section-label: var(--theme-elevation-550, #8b93ad);
   --nav-child-text: #9aa6c4;
 
   --nav-badge-bg: var(--theme-elevation-100, #2a3350);
@@ -1083,6 +1083,20 @@ html:has(.admin-nav--rail) .nav__scroll {
   background-color: var(--theme-elevation-50);
   border-bottom: 1px solid var(--nav-border);
   cursor: grab;
+}
+
+.admin-nav-sortable__handle {
+  display: inline-flex;
+  padding: 2px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: inherit;
+  cursor: grab;
+}
+
+.admin-nav-sortable__handle:focus-visible {
+  outline: 2px solid var(--nav-accent);
 }
 
 .admin-nav-sortable-group__title {

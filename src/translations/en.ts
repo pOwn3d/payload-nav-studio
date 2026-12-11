@@ -26,6 +26,7 @@ export const en = {
 
     // Titles
     editItem: 'Edit item',
+    move: 'Move',
     editGroup: 'Edit group',
     newGroup: 'New group',
     customizeTitle: 'Customize navigation',

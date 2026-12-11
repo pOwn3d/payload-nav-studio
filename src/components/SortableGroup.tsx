@@ -28,6 +28,7 @@ export const SortableGroup: React.FC<SortableGroupProps> = React.memo(({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -53,9 +54,17 @@ export const SortableGroup: React.FC<SortableGroupProps> = React.memo(({
 
   return (
     <div ref={setNodeRef} className={containerClasses} style={dndStyle}>
-      <div className="admin-nav-sortable-group__header" {...attributes} {...listeners}>
-        {/* Drag handle */}
-        <GripVerticalIcon />
+      {/* The pointer drags from anywhere on the header, the keyboard from the handle only. */}
+      <div className="admin-nav-sortable-group__header" {...listeners}>
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
+          className="admin-nav-sortable__handle"
+          {...attributes}
+          aria-label={`${t('plugin-admin-nav:move')}: ${resolvedTitle}`}
+        >
+          <GripVerticalIcon />
+        </button>
 
         {/* Group title */}
         <span className={`admin-nav-sortable-group__title${isHidden ? ' admin-nav-sortable-group__title--hidden' : ''}`}>
@@ -67,13 +76,14 @@ export const SortableGroup: React.FC<SortableGroupProps> = React.memo(({
           className="admin-nav-sortable-group__action-btn"
           onClick={(e) => { e.stopPropagation(); onToggleVisibility(group.id) }}
           title={isHidden ? t('plugin-admin-nav:show') : t('plugin-admin-nav:hide')}
+          aria-label={`${isHidden ? t('plugin-admin-nav:show') : t('plugin-admin-nav:hide')}: ${resolvedTitle}`}
         >
           {isHidden ? <EyeOffIcon /> : <EyeIcon />}
         </button>
-        <button className="admin-nav-sortable-group__action-btn" onClick={(e) => { e.stopPropagation(); onEdit(group) }} title={t('plugin-admin-nav:edit')}>
+        <button className="admin-nav-sortable-group__action-btn" onClick={(e) => { e.stopPropagation(); onEdit(group) }} title={t('plugin-admin-nav:edit')} aria-label={`${t('plugin-admin-nav:edit')}: ${resolvedTitle}`}>
           <PencilIcon />
         </button>
-        <button className="admin-nav-sortable-group__action-btn" onClick={(e) => { e.stopPropagation(); onDelete(group.id) }} title={t('plugin-admin-nav:delete')}>
+        <button className="admin-nav-sortable-group__action-btn" onClick={(e) => { e.stopPropagation(); onDelete(group.id) }} title={t('plugin-admin-nav:delete')} aria-label={`${t('plugin-admin-nav:delete')}: ${resolvedTitle}`}>
           <TrashIcon />
         </button>
       </div>

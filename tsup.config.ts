@@ -50,6 +50,7 @@ const NON_DND_CLIENT_FILES = [
   'dist/hooks/useNavPreferences.js',
   'dist/hooks/usePluginTranslation.js',
   'dist/hooks/useAdminRoutes.js',
+  'dist/hooks/useModalDialog.js',
 ]
 
 /** Client files produced by pass 3 (dnd-kit components, bundled). */
@@ -123,6 +124,7 @@ export default defineConfig([
       'src/hooks/useNavPreferences.ts',
       'src/hooks/usePluginTranslation.ts',
       'src/hooks/useAdminRoutes.ts',
+      'src/hooks/useModalDialog.ts',
       'src/icons.ts',
       'src/utils.ts',
       // Imported by useNavPreferences to re-check the stored layout before it is

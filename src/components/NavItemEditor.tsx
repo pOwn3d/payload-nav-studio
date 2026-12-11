@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useEffect, useId, useState } from 'react'
+import React, { useId, useRef, useState } from 'react'
+import { useModalDialog } from '../hooks/useModalDialog.js'
 import { IconPicker } from './IconPicker.js'
 import { usePluginTranslation } from '../hooks/usePluginTranslation.js'
 import type { NavItemConfig, LocalizedString } from '../types.js'
@@ -146,15 +147,19 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
   const childHrefId = `${fieldId}-child-href`
   const childIconId = `${fieldId}-child-icon`
 
-  // Keyboard parity with the click-outside dismissal below. Without it, closing
-  // the dialog was mouse-only.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancel()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onCancel])
+  const iconButtonRef = useRef<HTMLButtonElement>(null)
+  const closeIconPicker = () => {
+    setShowIconPicker(false)
+    iconButtonRef.current?.focus()
+  }
+
+  // Escape closes the innermost thing open: closing the whole dialog from a
+  // sub-form would throw away what was typed in it.
+  const dialogRef = useModalDialog(() => {
+    if (showIconPicker) closeIconPicker()
+    else if (editingChildIndex !== null) cancelEditChild()
+    else onCancel()
+  })
 
   return (
     // `role="presentation"` on the backdrop and the `target === currentTarget`
@@ -168,16 +173,13 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
         if (e.target === e.currentTarget) onCancel()
       }}
     >
-      {/* `role="dialog"` + `aria-labelledby` announce the container and name it.
-          `aria-modal` is deliberately NOT claimed: nothing confines Tab to this
-          subtree yet, and telling assistive technology the rest of the page is
-          inert while it is still reachable by keyboard is worse than saying
-          nothing. Escape closes it, which is the parity the backdrop click
-          was missing. */}
       <div
+        ref={dialogRef}
         className="admin-nav-modal admin-nav-modal--md"
         role="dialog"
+        aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
       >
         <h3 className="admin-nav-modal__title" id={titleId}>
           {t('plugin-admin-nav:editItem')}
@@ -252,6 +254,7 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
               text at all. */}
           <span className="admin-nav-modal__label">{t('plugin-admin-nav:iconField')}</span>
           <button
+            ref={iconButtonRef}
             type="button"
             onClick={() => setShowIconPicker(!showIconPicker)}
             aria-expanded={showIconPicker}
@@ -265,7 +268,7 @@ export const NavItemEditor: React.FC<NavItemEditorProps> = ({ item, onSave, onCa
             )}
           </button>
           {showIconPicker && (
-            <IconPicker value={icon} onChange={setIcon} onClose={() => setShowIconPicker(false)} />
+            <IconPicker value={icon} onChange={setIcon} onClose={closeIconPicker} />
           )}
         </div>
 

@@ -59,7 +59,8 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 
 - **Group reordering** — drag entire sections up and down
 - **Item reordering** — move items within or across groups
-- **Touch & keyboard support**
+- **Touch & keyboard support** — by keyboard, focus a row's handle, press Enter or Space, move with
+  the arrows and press again to drop
 - **Visual drag overlay** — see what you are moving in real time
 
 ### Per-User Preferences

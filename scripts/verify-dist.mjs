@@ -27,6 +27,7 @@ const MUST_HAVE_DIRECTIVE = [
   'dist/hooks/useNavPreferences.js',
   'dist/hooks/usePluginTranslation.js',
   'dist/hooks/useAdminRoutes.js',
+  'dist/hooks/useModalDialog.js',
   'dist/views/NavCustomizerViewClient.js',
 ]
 

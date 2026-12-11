@@ -11,6 +11,7 @@ export type PluginAdminNavTranslationKeys =
   | 'plugin-admin-nav:edit'
   | 'plugin-admin-nav:delete'
   | 'plugin-admin-nav:addItem'
+  | 'plugin-admin-nav:move'
   | 'plugin-admin-nav:addGroup'
   | 'plugin-admin-nav:addSubmenu'
   | 'plugin-admin-nav:moveUp'
