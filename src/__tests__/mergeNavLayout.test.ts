@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { NavGroupConfig, NavItemConfig } from '../types.js'
-import { listDefaultEntries, mergeNavLayout } from '../utils/mergeNavLayout.js'
+import {
+  listDefaultEntries,
+  listRemovedEntries,
+  mergeNavLayout,
+} from '../utils/mergeNavLayout.js'
 
 const item = (id: string, over: Partial<NavItemConfig> = {}): NavItemConfig => ({
   id,
@@ -25,9 +29,10 @@ describe('mergeNavLayout', () => {
     const stored = [group('a', [item('pages', { href: '/admin/mine' }), item('posts')])]
     const after = [group('a', [item('posts')])]
 
-    expect(ids(mergeNavLayout(stored, after, listDefaultEntries(before)))).toEqual([
-      ['a', ['pages', 'posts']],
-    ])
+    const known = listDefaultEntries(before)
+    const merged = mergeNavLayout(stored, after, known, listRemovedEntries(known, after))
+
+    expect(ids(merged)).toEqual([['a', ['pages', 'posts']]])
   })
 
   it('keeps a removed entry that holds a sub-item of the user', () => {
@@ -35,9 +40,34 @@ describe('mergeNavLayout', () => {
     const own = item('drafts', { href: '/admin/drafts' })
     const stored = [group('a', [item('pages', { children: [own] })])]
 
-    const merged = mergeNavLayout(stored, [], listDefaultEntries(before))
+    const known = listDefaultEntries(before)
+    const merged = mergeNavLayout(stored, [], known, listRemovedEntries(known, []))
 
     expect(merged[0]!.items[0]!.children).toEqual([own])
+  })
+
+  it("keeps the user's own group when its last entry leaves the default", () => {
+    const before = [group('a', [item('pages'), item('posts')])]
+    const stored = [group('a', [item('pages')]), group('favourites', [item('posts')])]
+    const after = [group('a', [item('pages')])]
+    const known = listDefaultEntries(before)
+
+    const merged = mergeNavLayout(stored, after, known, listRemovedEntries(known, after))
+
+    expect(ids(merged)).toEqual([
+      ['a', ['pages']],
+      ['favourites', []],
+    ])
+  })
+
+  it('keeps an entry that is only hidden from this user', () => {
+    const full = [group('shop', [item('orders'), item('pages')])]
+    const known = listDefaultEntries(full)
+    const visible = [group('shop', [item('pages')])]
+
+    const merged = mergeNavLayout(full, visible, known, listRemovedEntries(known, full))
+
+    expect(ids(merged)).toEqual([['shop', ['orders', 'pages']]])
   })
 
   it('keeps an empty group the user created', () => {

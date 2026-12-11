@@ -165,7 +165,7 @@ export const adminNavPlugin =
       {
         path: `${basePath}/preferences`,
         method: 'get' as const,
-        handler: createGetPreferencesHandler(collectionSlug),
+        handler: createGetPreferencesHandler(collectionSlug, defaultNav),
       },
       {
         path: `${basePath}/preferences`,

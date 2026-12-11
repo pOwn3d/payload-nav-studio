@@ -77,6 +77,20 @@ describe('preferences REST route when admin.user is not "users"', () => {
     expect((await call('users', 'POST', '/admin-nav-preferences', {})).status).toBe(403)
   })
 
+  it('reports which recorded default entries no longer exist', async () => {
+    await call('admins', 'PATCH', '/admin-nav/preferences', {
+      navLayout: {
+        groups: [],
+        version: 1,
+        defaults: { 'i:users': '/admin/collections/users', 'i:ghost': '/admin/ghost' },
+      },
+    })
+
+    const read = await call('admins', 'GET', '/admin-nav/preferences')
+
+    expect(((await read.json()) as { removed: string[] }).removed).toEqual(['i:ghost'])
+  })
+
   it('serves the administrator who owns the row', async () => {
     expect((await call('admins', 'GET', `/admin-nav-preferences/${rowId}`)).status).toBe(200)
     expect(

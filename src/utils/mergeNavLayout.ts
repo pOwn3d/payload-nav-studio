@@ -24,28 +24,45 @@ export function listDefaultEntries(groups: NavGroupConfig[]): DefaultEntries {
 }
 
 /**
+ * Recorded entries that are gone from the app. Must be computed against the
+ * whole default nav: what one user is shown is trimmed to their permissions, so
+ * an entry missing from it is not necessarily removed.
+ */
+export function listRemovedEntries(known: unknown, defaultNav: NavGroupConfig[]): string[] {
+  if (!known || typeof known !== 'object') return []
+  const current = listDefaultEntries(defaultNav)
+  return Object.keys(known).filter((key) => !Object.hasOwn(current, key))
+}
+
+/**
  * Bring a stored layout up to date with the default nav, without losing choices.
  *
  * The user's order, labels, icons, visibility, groups and own entries are kept.
  * Entries new in the default are appended. With `known` (the record of the
- * default the layout was saved against) an entry that left the default is
- * dropped and a moved one follows its new href, unless the user had changed it.
- * Without it — layouts saved before the record existed — nothing is dropped.
+ * default the layout was saved against) an entry listed in `removed` is dropped
+ * and a moved one follows its new href, unless the user had changed it. Without
+ * the record — layouts saved before it existed — nothing is dropped.
+ *
+ * `defaultNav` is what this user is shown; `removed` comes from the server,
+ * which sees the whole default (`listRemovedEntries`).
  */
 export function mergeNavLayout(
   stored: NavGroupConfig[],
   defaultNav: NavGroupConfig[],
   known: unknown,
+  removed: readonly string[] = [],
 ): NavGroupConfig[] {
   const record = (known && typeof known === 'object' ? known : {}) as Record<string, unknown>
   const current = listDefaultEntries(defaultNav)
+  const gone = new Set(removed)
   const present = new Set(Object.keys(listDefaultEntries(stored)))
   const isNew = (key: string) => !present.has(key) && !Object.hasOwn(record, key)
 
-  /** `null` when the entry left the default and the user had not made it theirs. */
+  /** `null` when the entry left the app and the user had not made it theirs. */
   const update = <T extends { href: string }>(entry: T, key: string): T | null => {
     if (!Object.hasOwn(record, key) || record[key] !== entry.href) return entry
-    return Object.hasOwn(current, key) ? { ...entry, href: current[key]! } : null
+    if (gone.has(key)) return null
+    return Object.hasOwn(current, key) ? { ...entry, href: current[key]! } : entry
   }
 
   const defaultItems = new Map(defaultNav.flatMap((g) => g.items).map((i) => [i.id, i]))
@@ -69,7 +86,8 @@ export function mergeNavLayout(
     )
     const next = [...items, ...added]
     const emptied = next.length === 0 && group.items.length > 0
-    return emptied && !Object.hasOwn(current, groupKey(group.id)) ? [] : [{ ...group, items: next }]
+    // Only a group that came from the default goes with it, never one of the user's.
+    return emptied && gone.has(groupKey(group.id)) ? [] : [{ ...group, items: next }]
   })
 
   // New items whose group the stored layout does not have get that group back.

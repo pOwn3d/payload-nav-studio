@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Installs whose admin user collection is not `users` must empty the stored preferences and migrate:
   see *Upgrading* in the README.
 - **A change to the default nav no longer resets stored layouts.** It is merged into them: the user's
-  order, labels, visibility and own entries are kept, new entries are appended, removed ones
-  disappear. `resolveLayout` no longer returns `discardStored`. No schema change.
+  order, labels, visibility, own groups and own entries are kept, new entries are appended, entries
+  removed from the app disappear (not those merely hidden by permissions: `GET preferences` reports
+  `removed`, computed on the whole default). `resolveLayout` no longer returns `discardStored`. No schema change.
 
 ### Fixed
 

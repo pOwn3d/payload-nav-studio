@@ -107,6 +107,40 @@ describe('customizer when the tab cache is older than the server', () => {
   })
 })
 
+describe('customizer when the permissions hide the whole default nav', () => {
+  it('still shows and saves the stored layout', async () => {
+    const saved: any[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          saved.push(JSON.parse(init.body as string))
+          return Response.json({ success: true })
+        }
+        // What the server answers when an access function of the app throws.
+        if (url.endsWith('/default-nav')) return Response.json({ defaultNav: [], navVersion: 2 })
+        return Response.json({
+          navLayout: {
+            groups: nav('My orders'),
+            version: 1,
+            defaults: { 'g:content': '', 'i:pages': '/admin/collections/pages' },
+          },
+          version: 1,
+          collapsedGroups: [],
+          removed: [],
+        })
+      }),
+    )
+    render(React.createElement(NavCustomizer))
+
+    await screen.findByText('My orders')
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(saved[0].navLayout.groups[0].items[0].label).toBe('My orders')
+    expect(saved[0].navLayout.defaults).toHaveProperty(['i:pages'])
+  })
+})
+
 describe('multi-language labels', () => {
   const record = { fr: 'Brouillons', en: 'Drafts' }
   const parent = item(

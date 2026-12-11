@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useNavPreferences } from '../hooks/useNavPreferences.js'
 import type { NavGroupConfig, NavItemConfig } from '../types.js'
+import { listRemovedEntries } from '../utils/mergeNavLayout.js'
 
 /**
  * The hook against a stand-in server that keeps what it is sent, so a "deploy"
@@ -20,6 +21,8 @@ const group = (id: string, items: NavItemConfig[]): NavGroupConfig => ({ id, tit
 
 interface Server {
   defaultNav: NavGroupConfig[]
+  /** What `/default-nav` shows this user; the whole default when unset. */
+  visible?: NavGroupConfig[]
   navVersion: number
   row: { navLayout: any; version: number | null; collapsedGroups: string[] }
   deletes: number
@@ -43,9 +46,15 @@ function serve(server: Server) {
         return Response.json({ success: true })
       }
       if (url.endsWith('/default-nav')) {
-        return Response.json({ defaultNav: server.defaultNav, navVersion: server.navVersion })
+        return Response.json({
+          defaultNav: server.visible ?? server.defaultNav,
+          navVersion: server.navVersion,
+        })
       }
-      return Response.json(server.row)
+      return Response.json({
+        ...server.row,
+        removed: listRemovedEntries(server.row.navLayout?.defaults, server.defaultNav),
+      })
     }),
   )
 }
@@ -153,6 +162,77 @@ describe('a stored layout when the default nav changes', () => {
       'closed',
     ])
     expect(result.current.layout[0]!.items[0]!.label).toBe('Mine')
+  })
+})
+
+describe('entries hidden from the user by permissions', () => {
+  const mine = item('orders', { label: 'My orders' })
+  const full = [group('shop', [item('pages'), item('orders')])]
+
+  it('survive a deploy and the next save, and can still be removed later', async () => {
+    const server: Server = {
+      defaultNav: full,
+      navVersion: 1000,
+      row: { navLayout: null, version: null, collapsedGroups: [] },
+      deletes: 0,
+    }
+    serve(server)
+    const first = await load()
+    await act(async () => {
+      await first.result.current.save([group('shop', [mine, item('pages')])])
+    })
+    first.unmount()
+
+    // The read right on `orders` is lost, then a deploy adds `forms`.
+    server.defaultNav = [group('shop', [item('pages'), item('orders'), item('forms')])]
+    server.visible = [group('shop', [item('pages'), item('forms')])]
+    server.navVersion = 2000
+    const second = await load()
+    expect(second.result.current.layout[0]!.items.map((i) => i.label)).toEqual([
+      'My orders',
+      'pages',
+      'forms',
+    ])
+    await act(async () => {
+      await second.result.current.save(second.result.current.layout)
+    })
+    second.unmount()
+
+    // Now `orders` really leaves the app.
+    server.defaultNav = [group('shop', [item('pages'), item('forms')])]
+    server.visible = undefined
+    server.navVersion = 3000
+    const { result } = await load()
+    expect(shape(result.current.layout)).toEqual([['shop', ['pages', 'forms']]])
+  })
+})
+
+describe('a removed entry the user adds back themselves', () => {
+  it('is theirs from then on', async () => {
+    const server: Server = {
+      defaultNav: [group('shop', [item('pages'), item('orders')])],
+      navVersion: 1000,
+      row: { navLayout: null, version: null, collapsedGroups: [] },
+      deletes: 0,
+    }
+    serve(server)
+    const first = await load()
+    await act(async () => {
+      await first.result.current.save([group('shop', [item('orders'), item('pages')])])
+    })
+    first.unmount()
+
+    server.defaultNav = [group('shop', [item('pages')])]
+    server.navVersion = 2000
+    const second = await load()
+    await act(async () => {
+      await second.result.current.save([group('shop', [item('pages'), item('orders')])])
+    })
+    second.unmount()
+
+    server.navVersion = 3000
+    const { result } = await load()
+    expect(shape(result.current.layout)).toEqual([['shop', ['pages', 'orders']]])
   })
 })
 

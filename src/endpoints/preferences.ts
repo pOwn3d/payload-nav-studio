@@ -6,6 +6,8 @@ import {
   validateCollapsedGroups,
   validateNavLayout,
 } from '../utils/navLayoutValidation.js'
+import { listRemovedEntries } from '../utils/mergeNavLayout.js'
+import type { NavGroupConfig } from '../types.js'
 
 /**
  * Read the JSON body without ever buffering more than `MAX_BODY_BYTES`.
@@ -108,8 +110,15 @@ function getUserId(req: { user?: unknown }): string | number {
 /**
  * GET handler — retrieve current user's nav preferences.
  * Returns the navLayout or null if no custom layout is saved.
+ *
+ * `removed`, sent only when not empty, lists the entries of `navLayout.defaults` that are gone from
+ * `defaultNav`, the unfiltered one. It only ever names keys the row already
+ * holds. Without `defaultNav` nothing is reported as removed.
  */
-export function createGetPreferencesHandler(collectionSlug: string): PayloadHandler {
+export function createGetPreferencesHandler(
+  collectionSlug: string,
+  defaultNav?: NavGroupConfig[],
+): PayloadHandler {
   return async (req) => {
     // Authenticated is not enough: these endpoints are admin-panel only.
     const denied = await requireAdmin(req)
@@ -128,10 +137,17 @@ export function createGetPreferencesHandler(collectionSlug: string): PayloadHand
       })
 
       const doc = result.docs[0] as Record<string, unknown> | undefined
+      const removed = defaultNav
+        ? listRemovedEntries(
+            (doc?.navLayout as { defaults?: unknown } | undefined)?.defaults,
+            defaultNav,
+          )
+        : []
       return Response.json({
         navLayout: doc?.navLayout ?? null,
         version: doc?.version ?? null,
         collapsedGroups: (doc?.collapsedGroups as string[] | undefined) ?? [],
+        ...(removed.length > 0 && { removed }),
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Internal server error'

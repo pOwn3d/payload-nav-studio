@@ -243,6 +243,8 @@ export interface ResolveLayoutArgs {
   storedGroups: NavGroupConfig[] | null
   /** Record of the default the layout was saved against (`navLayout.defaults`). */
   storedDefaults?: unknown
+  /** Recorded entries the server no longer has (`removed` of the preferences read). */
+  removed?: readonly string[]
   /** Nav to fall back to. */
   defaultNav: NavGroupConfig[]
 }
@@ -265,6 +267,7 @@ export function resolveLayout({
   currentVersion,
   storedGroups,
   storedDefaults,
+  removed,
   defaultNav,
 }: ResolveLayoutArgs): ResolvedLayout {
   if (!storedGroups) return { layout: defaultNav, isCustom: false }
@@ -273,7 +276,9 @@ export function resolveLayout({
     currentVersion !== undefined && storedVersion !== null && storedVersion !== currentVersion
 
   return {
-    layout: outdated ? mergeNavLayout(storedGroups, defaultNav, storedDefaults) : storedGroups,
+    layout: outdated
+      ? mergeNavLayout(storedGroups, defaultNav, storedDefaults, removed)
+      : storedGroups,
     isCustom: true,
   }
 }
@@ -324,6 +329,9 @@ export function useNavPreferences(
     ownedLayout ? _cachedCollapsedGroups ?? [] : [],
   )
   const abortRef = useRef<AbortController | null>(null)
+  // The stored record minus what left the app. Carried into the next save, so an
+  // entry merely hidden from this user is still known when it is really removed.
+  const recordRef = useRef<Record<string, string>>({})
   const collapsedSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const navVersionRef = useRef<number | undefined>(
     ownedLayout ? _cachedNavVersion ?? undefined : undefined,
@@ -377,8 +385,14 @@ export function useNavPreferences(
         currentVersion: currentNavVersion,
         storedGroups,
         storedDefaults: prefsData.navLayout?.defaults,
+        removed: prefsData.removed,
         defaultNav: newDefaultNav,
       })
+
+      const gone = new Set<string>(prefsData.removed ?? [])
+      recordRef.current = Object.fromEntries(
+        Object.entries<string>(prefsData.navLayout?.defaults ?? {}).filter(([key]) => !gone.has(key)),
+      )
 
       // Restore collapsed groups from server preferences
       const serverCollapsed: string[] = prefsData.collapsedGroups ?? []
@@ -470,10 +484,11 @@ export function useNavPreferences(
         return false
       }
 
+      const defaults = { ...recordRef.current, ...listDefaultEntries(savedAgainst) }
       const navLayout: NavLayout = {
         groups,
         version,
-        ...(savedAgainst.length > 0 && { defaults: listDefaultEntries(savedAgainst) }),
+        ...(Object.keys(defaults).length > 0 && { defaults }),
       }
       const res = await fetch(`${basePath}/preferences`, {
         method: 'PATCH',
@@ -482,6 +497,7 @@ export function useNavPreferences(
       })
 
       if (res.ok) {
+        recordRef.current = defaults
         setLayout(groups)
         setIsCustom(true)
         // Update cache immediately — including the version, otherwise the next
@@ -502,6 +518,7 @@ export function useNavPreferences(
     try {
       const res = await fetch(`${basePath}/preferences`, { method: 'DELETE' })
       if (res.ok) {
+        recordRef.current = {}
         setLayout(defaultNav)
         setIsCustom(false)
         // Update cache with defaults, version included (see save()).

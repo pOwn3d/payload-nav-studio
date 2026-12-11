@@ -68,10 +68,11 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 - Preferences are stored in a dedicated Payload collection
 - Changes persist across sessions and devices
 - A change to the default nav (a new collection, for instance) is merged into each stored layout:
-  order, labels, visibility and the user's own entries are kept, new entries are appended and removed
-  ones disappear. Nothing is deleted server-side; only *Reset* removes a stored layout. Layouts saved
-  with 0.19.1 or earlier keep removed entries until the user deletes them, and show entries the user
-  had deleted again, until their next save
+  order, labels, visibility and the user's own groups and entries are kept, new entries are appended
+  and entries removed from the app disappear. An entry merely hidden from the user by permissions is
+  not removed from their layout. Nothing is deleted server-side; only *Reset* removes a stored
+  layout. Layouts saved with 0.19.1 or earlier keep removed entries, and show entries the user had
+  deleted again, until the user deletes them (again)
 - One-click reset to defaults
 - Collapsed groups are remembered per user
 
@@ -681,7 +682,7 @@ that collection's `access.admin` — gets `403`. Each is rate-limited per user.
 
 | Method | Path | Access | Rate limit | Description |
 |--------|------|--------|-----------|-------------|
-| `GET` | `/admin-nav/preferences` | admin user | 60 / min | Return the current user's stored `navLayout`, `version` and `collapsedGroups` (`navLayout: null` when the user never customized anything) |
+| `GET` | `/admin-nav/preferences` | admin user | 60 / min | Return the current user's stored `navLayout`, `version` and `collapsedGroups` (`navLayout: null` when the user never customized anything), plus, when there are any, `removed`: the recorded default entries the app no longer has |
 | `PATCH` | `/admin-nav/preferences` | admin user | 30 / min | Save the current user's layout |
 | `DELETE` | `/admin-nav/preferences` | admin user | 30 / min | Delete the stored layout and fall back to the default |
 | `GET` | `/admin-nav/default-nav` | admin user | 60 / min | Default nav (permission-filtered), nav version, `afterNav`, `basePath`, `hasBadges` (whether any badge resolver is declared), `navFooterSlot`, resolved `brand` |
