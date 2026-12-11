@@ -121,6 +121,8 @@ export function createAdminNavPreferencesCollection(
     admin: {
       hidden: true,
     },
+    // One row per user, overwritten in place. Stated so that no default can add a versions table.
+    versions: false,
     access: {
       // Users can only read their own preferences
       read: ownDocumentOnly,

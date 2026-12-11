@@ -101,6 +101,12 @@ async function readBoundedJsonBody(
   }
 }
 
+/*
+ * The Local API calls below pass `overrideAccess: true`: each handler has already authorized the
+ * request (`requireAdmin`) and scopes the query to its own user. Stated rather than inherited from
+ * Payload's default.
+ */
+
 /** Extract user ID from request (works with object or primitive) */
 function getUserId(req: { user?: unknown }): string | number {
   if (!req.user) return ''
@@ -133,6 +139,7 @@ export function createGetPreferencesHandler(
     try {
       const result = await req.payload.find({
         collection: collectionSlug as any,
+        overrideAccess: true,
         where: { user: { equals: userId } },
         limit: 1,
         depth: 0,
@@ -205,6 +212,7 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
       // Check if user already has preferences
       const existing = await req.payload.find({
         collection: collectionSlug as any,
+        overrideAccess: true,
         where: { user: { equals: userId } },
         limit: 1,
         depth: 0,
@@ -239,6 +247,7 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
         // Update existing
         await req.payload.update({
           collection: collectionSlug as any,
+          overrideAccess: true,
           id: existingDoc.id as string | number,
           data: updateData as any,
         })
@@ -246,6 +255,7 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
         // Create new
         await req.payload.create({
           collection: collectionSlug as any,
+          overrideAccess: true,
           data: {
             user: userId,
             ...updateData,
@@ -277,6 +287,7 @@ export function createResetPreferencesHandler(collectionSlug: string): PayloadHa
     try {
       const existing = await req.payload.find({
         collection: collectionSlug as any,
+        overrideAccess: true,
         where: { user: { equals: userId } },
         limit: 1,
         depth: 0,
@@ -287,6 +298,7 @@ export function createResetPreferencesHandler(collectionSlug: string): PayloadHa
       if (existingDoc) {
         await req.payload.delete({
           collection: collectionSlug as any,
+          overrideAccess: true,
           id: existingDoc.id as string | number,
         })
       }

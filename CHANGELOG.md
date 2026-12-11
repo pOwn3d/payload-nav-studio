@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Higher version floors, Next.js 15 dropped.** `payload` and `@payloadcms/*` `^3.94.2` (was
+  `^3.79.1`), `next` `>=16.4.5 <17.0.0` (was `^15.4.11 || ^16.0.0`), `react` / `react-dom`
+  `~19.0.9 || ~19.1.10 || ~19.2.9 || ^19.3.1` (was `^19.0.0`), Node
+  `^22.23.5 || ^24.22.3 || >=26.13.1` (was `^18.20.2 || >=20.9.0`). The declared ranges now match what
+  Payload itself accepts. No schema change from this.
+- Prepared for the next Payload major on two points, with no effect on 3.x: the preferences
+  endpoints state `overrideAccess: true` and the collection states `versions: false`.
 - **Preferences belong to `config.admin.user`.** `userCollectionSlug` now defaults to it instead of
   `users`, and the sidebar's availability menu updates the logged-in account's own collection.
   Installs whose admin user collection is not `users` must empty the stored preferences and migrate:

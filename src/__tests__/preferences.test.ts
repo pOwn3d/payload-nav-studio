@@ -455,3 +455,33 @@ describe('GET et DELETE /preferences', () => {
     expect(empty.doubles.delete).not.toHaveBeenCalled()
   })
 })
+
+describe('Local API calls — independent from the Payload default', () => {
+  // Payload 4 turns `overrideAccess` off by default: the endpoints already authorize the request
+  // themselves and scope every query to its user, so they have to say what they rely on.
+  const run = async (
+    handler: ReturnType<typeof createSavePreferencesHandler>,
+    options: Parameters<typeof makeReq>[0],
+  ) => {
+    const { req, doubles } = makeReq(options)
+    const res = await handler(req)
+    expect(res.status).toBe(200)
+    return [doubles.find, doubles.create, doubles.update, doubles.delete].flatMap((double) =>
+      double.mock.calls.map((call) => (call as unknown[])[0] as { overrideAccess?: boolean }),
+    )
+  }
+  const existingDoc = { id: 1, navLayout: layoutWith([entry()]) }
+  const body = { collapsedGroups: ['g1'] }
+
+  it.each([
+    ['read', createGetPreferencesHandler(COLLECTION), { existingDoc }, 1],
+    ['first save', createSavePreferencesHandler(COLLECTION), { body }, 2],
+    ['later save', createSavePreferencesHandler(COLLECTION), { body, existingDoc }, 2],
+    ['reset', createResetPreferencesHandler(COLLECTION), { existingDoc }, 2],
+  ])('%s passes overrideAccess: true on every call', async (_name, handler, options, count) => {
+    const calls = await run(handler, options)
+
+    expect(calls).toHaveLength(count)
+    for (const call of calls) expect(call.overrideAccess).toBe(true)
+  })
+})

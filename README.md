@@ -194,23 +194,18 @@ yarn add @consilioweb/payload-admin-nav
 
 | Package | Version | Required |
 |---------|---------|----------|
-| `payload` | `^3.79.1` | Yes |
-| `@payloadcms/ui` | `^3.79.1` | Yes |
-| `@payloadcms/next` | `^3.79.1` | Yes |
-| `next` | `^15.4.11 \|\| ^16.0.0` | Yes |
-| `react` | `^19.0.0` | Yes |
-| `react-dom` | `^19.0.0` | Yes |
-| `@payloadcms/translations` | `^3.79.1` | Optional (i18n) |
+| `payload` | `^3.94.2` | Yes |
+| `@payloadcms/ui` | `^3.94.2` | Yes |
+| `@payloadcms/next` | `^3.94.2` | Yes |
+| `next` | `>=16.4.5 <17.0.0` | Yes |
+| `react` | `~19.0.9 \|\| ~19.1.10 \|\| ~19.2.9 \|\| ^19.3.1` | Yes |
+| `react-dom` | `~19.0.9 \|\| ~19.1.10 \|\| ~19.2.9 \|\| ^19.3.1` | Yes |
+| `@payloadcms/translations` | `^3.94.2` | Optional (i18n) |
 
-Any recent Payload 3 admin app already has all the required ones.
-
-> **Why `3.79.1` and not `3.0.0`?** Payload releases below `3.79.1` are affected by a
-> pre-authentication account takeover ([GHSA-hp5w-3hxx-vmwf]) and by an SQL injection. A
-> plugin peer range that still accepted them told npm those installs were fine, which they
-> are not. The `@payloadcms/*` packages ship in lockstep with `payload`, so they carry the
-> same floor.
-
-[GHSA-hp5w-3hxx-vmwf]: https://github.com/payloadcms/payload/security/advisories/GHSA-hp5w-3hxx-vmwf
+> **Why these floors?** They are the oldest versions of Payload, Next.js, React and Node that are
+> both kept up to date upstream and accepted by each other: `payload@3.94.2` requires Node
+> `22.23.5`, Next.js `16.4.5` and a matching React 19. The `@payloadcms/*` packages ship in
+> lockstep with `payload`, so they carry the same floor. Keep your app on the latest releases.
 
 ### Next.js 16 + Turbopack
 
@@ -230,8 +225,6 @@ And list the `@consilioweb/*` packages in `transpilePackages` in `next.config.ts
 ```ts
 transpilePackages: ['@consilioweb/payload-admin-nav', /* ...other @consilioweb packages */],
 ```
-
-Next.js 15 needs no workaround.
 
 ## Quick Start
 
@@ -905,14 +898,14 @@ import { NavCustomizerView } from '@consilioweb/payload-admin-nav/views'
 
 | | Version |
 |---|---|
-| **Node.js** | `^18.20.2 \|\| >=20.9.0` |
-| **Payload CMS** | `^3.79.1` |
-| **Next.js** | `^15.4.11 \|\| ^16.0.0` |
-| **React / React DOM** | `^19.0.0` |
+| **Node.js** | `^22.23.5 \|\| ^24.22.3 \|\| >=26.13.1` |
+| **Payload CMS** | `^3.94.2` |
+| **Next.js** | `>=16.4.5 <17.0.0` |
+| **React / React DOM** | `~19.0.9 \|\| ~19.1.10 \|\| ~19.2.9 \|\| ^19.3.1` |
 | **Database** | Any Payload-supported adapter (SQLite, PostgreSQL, MongoDB) |
 
-React 18, Next 14, Next 15.0–15.4.10 and Payload below `3.79.1` are no longer supported:
-installing on them raises an `ERESOLVE` / peer warning.
+Next.js 15 and earlier, React 18, Node 20 and earlier and Payload below `3.94.2` are not supported:
+installing on them raises an `ERESOLVE` or a peer / engine warning.
 
 ## Database and updates
 
@@ -934,6 +927,11 @@ The `admin-nav-preferences` collection has had the same four fields — `user`, 
 installs described just below; everything else is behaviour, access rules and data.
 
 ### 0.19.1 → next release
+
+**Higher version floors.** Upgrade the app first, then the plugin: Node `22.23.5` (or `24.22.3`,
+or `26.13.1`), `payload` and every `@payloadcms/*` package `3.94.2`, Next.js `16.4.5`, React `19.0.9`
+/ `19.1.10` / `19.2.9` / `19.3.1`. Next.js 15 is no longer accepted: move to Next.js 16 first.
+No schema change comes with the floors.
 
 The preferences now belong to `config.admin.user` (they defaulted to `users`).
 
