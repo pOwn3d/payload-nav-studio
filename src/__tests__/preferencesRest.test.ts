@@ -142,4 +142,18 @@ describe('explicit userCollectionSlug that disagrees with admin.user', () => {
     // different account, so the REST route stays closed to everyone.
     expect(access.read!({ req: req('admins') })).toBe(false)
   })
+
+  // A row holds an admin id: deleting the account of the same id in another
+  // collection must not remove it.
+  it('leaves the rows alone when an account of that other collection is deleted', () => {
+    const run = (collections: Config['collections']) =>
+      adminNavPlugin({ userCollectionSlug: 'users' })({
+        admin: { user: 'admins' },
+        collections,
+      } as unknown as Config) as Config
+
+    const declared = run([{ slug: 'users', auth: true, fields: [] }])
+    expect(declared.collections!.find((c) => c.slug === 'users')!.hooks?.beforeDelete).toBeUndefined()
+    expect(run([]).onInit).toBeUndefined()
+  })
 })

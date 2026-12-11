@@ -136,7 +136,8 @@ export const adminNavPlugin =
     if (userCollectionSlug !== adminUserSlug) {
       console.warn(
         `[admin-nav] userCollectionSlug "${userCollectionSlug}" is not the admin user collection ` +
-          `"${adminUserSlug}": remove the option and follow "Upgrading" in the README.`,
+          `"${adminUserSlug}": remove the option and follow "Upgrading" in the README. Until then, ` +
+          `deleting an account that has a preferences row pointing at it can fail.`,
       )
     }
     const basePath = safeConfig.endpointBasePath ?? '/admin-nav'
@@ -173,8 +174,11 @@ export const adminNavPlugin =
     ]
 
     // Deleting an account has to remove its preferences first (see the hook).
+    // Only for the admin collection: rows hold admin ids, so on another one the
+    // hook would remove those of the admin who shares the deleted account's id.
     const removePreferences = deletePreferencesOfUser(collectionSlug)
-    if (config.collections.some((collection) => collection.slug === userCollectionSlug)) {
+    const hasUserCollection = config.collections.some((c) => c.slug === userCollectionSlug)
+    if (userCollectionSlug === adminUserSlug && hasUserCollection) {
       config.collections = config.collections.map((collection) =>
         collection.slug === userCollectionSlug
           ? {
@@ -186,7 +190,7 @@ export const adminNavPlugin =
             }
           : collection,
       )
-    } else {
+    } else if (userCollectionSlug === adminUserSlug) {
       // Not declared yet: the `users` collection Payload adds itself, or one from
       // a plugin registered after this one. It exists once Payload has started.
       const { onInit } = config
@@ -210,7 +214,7 @@ export const adminNavPlugin =
       {
         path: `${basePath}/preferences`,
         method: 'patch' as const,
-        handler: createSavePreferencesHandler(collectionSlug),
+        handler: createSavePreferencesHandler(collectionSlug, defaultNavFor),
       },
       {
         path: `${basePath}/preferences`,

@@ -2,6 +2,7 @@ import type { PayloadRequest, SanitizedPermissions } from 'payload'
 import { getAccessResults } from 'payload'
 import type { NavGroupConfig, NavItemConfig, NavLayout } from '../types.js'
 import { adminRouteOf } from '../utils.js'
+import { listDefaultEntries } from './mergeNavLayout.js'
 import { sanitizeNavGroups } from './navLayoutValidation.js'
 
 /**
@@ -48,8 +49,15 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
  * Permissions come from `getAccessResults` — `payload.auth` is a plain function
  * and has no `.permissions` property, so the previous acquisition path was a
  * silent no-op that always returned the unfiltered nav.
+ *
+ * `defaultNav` is given for stored layouts: `admin.group: false` takes an entity
+ * out of the navigation, so a saved entry must not bring it back unless the
+ * app's own default nav lists it.
  */
-export async function createNavAccess(req: PayloadRequest): Promise<NavAccess> {
+export async function createNavAccess(
+  req: PayloadRequest,
+  defaultNav?: NavGroupConfig[],
+): Promise<NavAccess> {
   /**
    * `getAccessResults` is all-or-nothing: it fans out over every collection and
    * global with a single `Promise.all`, and `getEntityPermissions` runs the host's
@@ -104,6 +112,18 @@ export async function createNavAccess(req: PayloadRequest): Promise<NavAccess> {
   const collectionHref = new RegExp(`${adminRoute}/collections/([^/?#]+)`)
   const globalHref = new RegExp(`${adminRoute}/globals/([^/?#]+)`)
 
+  const listed = defaultNav && Object.values(listDefaultEntries(defaultNav))
+
+  /** `admin.group: false`, and not listed by the app itself. */
+  const isOutOfNav = (
+    slug: string,
+    entity: { admin?: { group?: unknown } },
+    pattern: RegExp,
+  ): boolean =>
+    listed !== undefined &&
+    entity.admin?.group === false &&
+    !listed.some((href) => href.match(pattern)?.[1] === slug)
+
   /** Permission predicate for a single nav entry, whatever its depth. */
   const isEntryAllowed = (href: unknown): boolean => {
     if (typeof href !== 'string') return true
@@ -115,7 +135,12 @@ export async function createNavAccess(req: PayloadRequest): Promise<NavAccess> {
       const slug = href.match(pattern)?.[1]
       const entity = slug ? entities.get(slug) : undefined
       if (slug && entity) {
-        return permissions !== null && canRead(perms[slug]?.read) && !isHidden(slug, entity)
+        return (
+          permissions !== null &&
+          canRead(perms[slug]?.read) &&
+          !isHidden(slug, entity) &&
+          !isOutOfNav(slug, entity, pattern)
+        )
       }
     }
 

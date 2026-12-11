@@ -6,9 +6,10 @@ import {
   validateCollapsedGroups,
   validateNavLayout,
 } from '../utils/navLayoutValidation.js'
-import { listRemovedEntries } from '../utils/mergeNavLayout.js'
+import { followAdminRoute, listRemovedEntries } from '../utils/mergeNavLayout.js'
 import { createNavAccess, restoreUnseenEntries, trimStoredLayout } from '../utils/navPermissions.js'
-import type { NavLayout, NavSource } from '../types.js'
+import { adminRouteOf } from '../utils.js'
+import type { NavGroupConfig, NavLayout, NavSource } from '../types.js'
 
 /**
  * Read the JSON body without ever buffering more than `MAX_BODY_BYTES`.
@@ -114,6 +115,22 @@ function getUserId(req: { user?: unknown }): string | number {
   return req.user as string | number
 }
 
+const resolveNavSource = (
+  req: PayloadRequest,
+  navSource?: NavSource,
+): NavGroupConfig[] | undefined =>
+  typeof navSource === 'function' ? navSource(req) : navSource
+
+/** A stored layout as this app and this user read it. The row is not touched. */
+async function readStoredLayout(
+  req: PayloadRequest,
+  navLayout: unknown,
+  defaultNav: NavGroupConfig[] | undefined,
+) {
+  const followed = followAdminRoute(navLayout, adminRouteOf(req.payload.config), defaultNav ?? [])
+  return { followed, access: await createNavAccess(req, defaultNav) }
+}
+
 /**
  * GET handler — retrieve current user's nav preferences.
  * Returns the navLayout or null if no custom layout is saved, without what this
@@ -146,10 +163,12 @@ export function createGetPreferencesHandler(
       })
 
       const doc = result.docs[0] as Record<string, unknown> | undefined
-      const navLayout = doc?.navLayout
-        ? trimStoredLayout(doc.navLayout, await createNavAccess(req))
-        : null
-      const defaultNav = typeof navSource === 'function' ? navSource(req) : navSource
+      const defaultNav = resolveNavSource(req, navSource)
+      let navLayout: unknown = null
+      if (doc?.navLayout) {
+        const { followed, access } = await readStoredLayout(req, doc.navLayout, defaultNav)
+        navLayout = trimStoredLayout(followed, access)
+      }
       const removed = defaultNav
         ? listRemovedEntries((navLayout as { defaults?: unknown } | null)?.defaults, defaultNav)
         : []
@@ -171,7 +190,10 @@ export function createGetPreferencesHandler(
  * PATCH handler — save/update current user's nav preferences.
  * Expects JSON body: { navLayout: NavLayout }
  */
-export function createSavePreferencesHandler(collectionSlug: string): PayloadHandler {
+export function createSavePreferencesHandler(
+  collectionSlug: string,
+  navSource?: NavSource,
+): PayloadHandler {
   return async (req) => {
     const denied = await requireAdmin(req)
     if (denied) return denied
@@ -224,14 +246,16 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
       const updateData: Record<string, unknown> = {}
       if (navLayout && typeof navLayout === 'object') {
         // What this user was not shown is not theirs to remove by saving.
-        updateData.navLayout =
-          existingDoc?.navLayout && Array.isArray((navLayout as { groups?: unknown }).groups)
-            ? restoreUnseenEntries(
-                existingDoc.navLayout,
-                navLayout as unknown as NavLayout,
-                await createNavAccess(req),
-              )
-            : navLayout
+        updateData.navLayout = navLayout
+        if (existingDoc?.navLayout && Array.isArray((navLayout as { groups?: unknown }).groups)) {
+          const defaultNav = resolveNavSource(req, navSource)
+          const { followed, access } = await readStoredLayout(req, existingDoc.navLayout, defaultNav)
+          updateData.navLayout = restoreUnseenEntries(
+            followed,
+            navLayout as unknown as NavLayout,
+            access,
+          )
+        }
         // `|| 1` also rewrote a legitimate version 0 (the nav fingerprint is an
         // unsigned djb2 hash, so 0 is a valid value) into 1, which the client
         // then reads back as a version mismatch and wipes the layout.

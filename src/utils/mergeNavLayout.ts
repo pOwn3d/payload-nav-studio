@@ -1,4 +1,4 @@
-import type { NavGroupConfig, NavItemConfig } from '../types.js'
+import type { NavGroupConfig, NavItemConfig, NavLayout } from '../types.js'
 
 /**
  * What the default nav looked like when a layout was saved: one key per group,
@@ -21,6 +21,57 @@ export function listDefaultEntries(groups: NavGroupConfig[]): DefaultEntries {
     }
   }
   return entries
+}
+
+/** The admin route 0.19.1 wrote into every link, whatever `routes.admin` was. */
+const FORMER_ADMIN_ROUTE = /^\/admin(?=$|[/?#])/
+
+/**
+ * A stored layout with its former `/admin` links read under `adminRoute`, so that
+ * they work and the visibility rules apply to them. A copy: nothing is written.
+ *
+ * Without a record of the default (0.19.1) every such link is followed. With
+ * one, only those the record holds: any other was typed by the user. A link the
+ * default nav itself lists is the app's own and stays.
+ */
+export function followAdminRoute(
+  navLayout: unknown,
+  adminRoute: string,
+  defaultNav: NavGroupConfig[],
+): unknown {
+  if (adminRoute === '/admin' || !navLayout || typeof navLayout !== 'object') return navLayout
+  const layout = navLayout as Partial<NavLayout>
+  if (!Array.isArray(layout.groups)) return navLayout
+
+  const record = layout.defaults && typeof layout.defaults === 'object' ? layout.defaults : null
+  const listed = new Set(Object.values(listDefaultEntries(defaultNav)))
+  const follow = (href: string): string => {
+    if (!FORMER_ADMIN_ROUTE.test(href) || listed.has(href)) return href
+    // `routes.admin` may itself sit under `/admin`.
+    if (adminRoute && href.startsWith(`${adminRoute}/`)) return href
+    const moved = href.replace(FORMER_ADMIN_ROUTE, adminRoute)
+    return moved.startsWith('/') ? moved : `/${moved}`
+  }
+  const move = <T extends { href: string }>(entry: T, key: string): T =>
+    typeof entry?.href !== 'string' || (record && record[key] !== entry.href)
+      ? entry
+      : { ...entry, href: follow(entry.href) }
+
+  const groups = layout.groups.map((group) => {
+    if (!Array.isArray(group?.items)) return group
+    const items = group.items.map((item) => {
+      const moved = move(item, itemKey(item?.id))
+      if (!Array.isArray(item?.children)) return moved
+      const children = item.children.map((child) => move(child, childKey(item.id, child?.id)))
+      return { ...moved, children }
+    })
+    return { ...group, items }
+  })
+
+  const defaults =
+    record && Object.fromEntries(Object.entries(record).map(([key, href]) => [key, follow(href)]))
+
+  return { ...layout, groups, ...(defaults && { defaults }) }
 }
 
 /**

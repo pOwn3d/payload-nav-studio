@@ -117,6 +117,9 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
   permissions through `getAccessResults()` and drop every entry — sub-items included — whose `href`
   points at a collection or global (under your `routes.admin`) that the user cannot read, or that
   `admin.hidden` hides from them
+- In a saved layout, entries for an `admin.group: false` entity are dropped too, unless your
+  `defaultNav` lists it. With a custom `routes.admin`, the `/admin/…` links saved by 0.19.1 are read
+  under it
 - A saved layout is only trimmed in the response: the stored row keeps those entries, saving puts
   them back where they were, and they reappear with the right to see them
 - A group left with no visible item disappears with its items
@@ -202,10 +205,11 @@ yarn add @consilioweb/payload-admin-nav
 | `react-dom` | `~19.0.9 \|\| ~19.1.10 \|\| ~19.2.9 \|\| ^19.3.1` | Yes |
 | `@payloadcms/translations` | `^3.94.2` | Optional (i18n) |
 
-> **Why these floors?** They are the oldest versions of Payload, Next.js, React and Node that are
-> both kept up to date upstream and accepted by each other: `payload@3.94.2` requires Node
-> `22.23.5`, Next.js `16.4.5` and a matching React 19. The `@payloadcms/*` packages ship in
-> lockstep with `payload`, so they carry the same floor. Keep your app on the latest releases.
+> **Why these floors?** The Node range is the one `payload@3.94.2` declares, the React range the one
+> `@payloadcms/ui@3.94.2` declares, and the `@payloadcms/*` packages ship in lockstep with `payload`.
+> The Next.js range is **stricter than Payload's**: Payload still accepts some Next.js 15 lines
+> (15.2 to 15.4), which this plugin drops by choice because critical security advisories cover them.
+> Keep your app on the latest releases.
 
 ### Next.js 16 + Turbopack
 
@@ -337,7 +341,7 @@ adminNavPlugin({
 | `defaultNav` | `NavGroupConfig[]` | auto-discovered | Initial sidebar structure. When omitted, collections, globals and views are discovered from the Payload config |
 | `afterNav` | `string[]` | `[]` | Component paths appended to `admin.components.afterNavLinks` |
 | `collectionSlug` | `string` | `'admin-nav-preferences'` | Slug of the preferences collection |
-| `userCollectionSlug` | `string` | `config.admin.user` | Auth collection targeted by the `user` relationship. Leave it unset: any other value than `config.admin.user` closes the collection's REST route and logs a warning |
+| `userCollectionSlug` | `string` | `config.admin.user` | Auth collection targeted by the `user` relationship. Leave it unset: any other value than `config.admin.user` closes the collection's REST route, logs a warning, and can make deleting an account of that collection fail |
 | `endpointBasePath` | `string` | `'/admin-nav'` | Base path of the API endpoints, under `routes.api` |
 | `addCustomizerView` | `boolean` | `true` | Register the Nav Customizer view at `/admin/nav-customizer` |
 | `navComponentPath` | `string` | `'@consilioweb/payload-admin-nav/client#AdminNav'` | Override the `beforeNavLinks` component path — useful for `file:` / `link:` installs, where webpack RSC resolution needs a local wrapper re-exporting `AdminNav` |
@@ -932,6 +936,9 @@ installs described just below; everything else is behaviour, access rules and da
 or `26.13.1`), `payload` and every `@payloadcms/*` package `3.94.2`, Next.js `16.4.5`, React `19.0.9`
 / `19.1.10` / `19.2.9` / `19.3.1`. Next.js 15 is no longer accepted: move to Next.js 16 first.
 No schema change comes with the floors.
+
+**Custom `routes.admin`: nothing to do.** Menus saved by 0.19.1 hold `/admin/…` links; they are read
+under your admin route, and rewritten only when the user saves again.
 
 The preferences now belong to `config.admin.user` (they defaulted to `users`).
 

@@ -12,14 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Higher version floors, Next.js 15 dropped.** `payload` and `@payloadcms/*` `^3.94.2` (was
   `^3.79.1`), `next` `>=16.4.5 <17.0.0` (was `^15.4.11 || ^16.0.0`), `react` / `react-dom`
   `~19.0.9 || ~19.1.10 || ~19.2.9 || ^19.3.1` (was `^19.0.0`), Node
-  `^22.23.5 || ^24.22.3 || >=26.13.1` (was `^18.20.2 || >=20.9.0`). The declared ranges now match what
-  Payload itself accepts. No schema change from this.
+  `^22.23.5 || ^24.22.3 || >=26.13.1` (was `^18.20.2 || >=20.9.0`). These ranges are stricter than
+  Payload's own: `@payloadcms/next` and `@payloadcms/ui` 3.94.2 still accept some Next.js 15 lines
+  (15.2 to 15.4). This plugin drops them by choice, because critical security advisories cover them.
+  No schema change from this.
 - Prepared for the next Payload major on two points, with no effect on 3.x: the preferences
   endpoints state `overrideAccess: true` and the collection states `versions: false`.
 - **Preferences belong to `config.admin.user`.** `userCollectionSlug` now defaults to it instead of
   `users`, and the sidebar's availability menu updates the logged-in account's own collection.
-  Installs whose admin user collection is not `users` must empty the stored preferences and migrate:
-  see *Upgrading* in the README.
+  Installs where the old target (`userCollectionSlug`, or `users` when it was not passed) differs
+  from `config.admin.user` must empty the stored preferences and migrate: see *Upgrading* in the
+  README.
 - **A change to the default nav no longer resets stored layouts.** It is merged into them: the user's
   order, labels, visibility, own groups and own entries are kept, new entries are appended, entries
   removed from the app disappear (not those merely hidden by permissions: `GET preferences` reports
@@ -41,8 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named after an `Object` property no longer breaks it. Auto-discovered labels are now Payload's own
   (usually plural: "Legacies" rather than "Legacy").
 - The navigation applies the same visibility rules everywhere: under a custom `routes.admin`, in
-  saved layouts (the stored row is left as it is), and for `admin.hidden` functions and
-  `admin.group: false`. Auto-discovered links follow `routes.admin`.
+  saved layouts (the stored row is left as it is on read), and for `admin.hidden` functions and
+  `admin.group: false` (a saved entry for such an entity shows only if your `defaultNav` lists it).
+  Auto-discovered links follow `routes.admin`, and so do the `/admin/…` links of menus saved by
+  0.19.1.
 - The README badge example now counts with the request's own access.
 - Deleting a user who has navigation preferences now works on SQLite and Postgres.
 - The uninstall steps of the README now go through Payload's migrations, and name the right
