@@ -930,7 +930,7 @@ The `admin-nav-preferences` collection has had the same four fields — `user`, 
 `collapsedGroups`, `version` — since `0.12.1`. The only schema change is the target of `user` for the
 installs described just below; everything else is behaviour, access rules and data.
 
-### 0.19.1 → next release
+### 0.19.1 → 0.20.0
 
 **Higher version floors.** Upgrade the app first, then the plugin: Node `22.23.5` (or `24.22.3`,
 or `26.13.1`), `payload` and every `@payloadcms/*` package `3.94.2`, Next.js `16.4.5`, React `19.0.9`
