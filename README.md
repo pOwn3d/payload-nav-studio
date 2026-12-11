@@ -1001,6 +1001,11 @@ It runs through the host's own `payload` CLI, so it picks up your `.env` and you
 `PAYLOAD_CONFIG_PATH` if your config is not where Payload's resolver looks. `npx
 admin-nav-audit-preferences --help` lists everything.
 
+Neither mode pushes a schema, runs `prodMigrations` or calls your `onInit`: apply your pending
+migrations first. The command exits with a non-zero status when it could not do its job. A collection
+passed to `--collection` must have the plugin's four fields (`user`, `navLayout`, `collapsedGroups`,
+`version`), otherwise it is refused.
+
 ## Migration from `@consilioweb/admin-nav`
 
 This package was renamed from `@consilioweb/admin-nav` to `@consilioweb/payload-admin-nav`.

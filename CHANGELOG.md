@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `admin-nav-audit-preferences` now runs through `npx` and `node_modules/.bin`, leaves the database
+  schema alone, checks the fields of the collection named by `--collection`, and exits non-zero on
+  errors.
 - Collapsed groups saved without a custom layout are no longer dropped on the next load.
 - The customizer no longer saves over data it did not load: it reads the server before editing, even
   with a fresh tab cache, and disables *Save* with a message when that read fails.
