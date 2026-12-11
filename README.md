@@ -926,19 +926,22 @@ installs described just below; everything else is behaviour, access rules and da
 
 The preferences now belong to `config.admin.user` (they defaulted to `users`).
 
-**Nothing to do** when your admin user collection is `users`, or when you already pass
-`userCollectionSlug` with the same value as `admin.user`.
+The old target was `userCollectionSlug`, or `users` when you did not pass it.
 
-**Action required** when `admin.user` is another collection and `userCollectionSlug` is unset or
-differs from it. The stored rows cannot be attributed to an account, so they are not migrated:
-users get the default navigation back.
+**Nothing to do** when that old target is your `admin.user` collection.
+
+**Action required** when it is not (`userCollectionSlug` unset with another admin collection, or set
+to a value that differs from it). The stored rows cannot be attributed to an account, so they are not
+migrated: users get the default navigation back.
 
 1. Remove `userCollectionSlug` from the plugin options if you pass it.
 2. Back up the database, then empty the preferences table (`admin_nav_preferences`, or the
    `admin-nav-preferences` collection on MongoDB; adapt the name if you set `collectionSlug`)
    **before** migrating: the migration would otherwise carry the old ids over to the new relation.
 3. SQLite / Postgres: run `payload migrate:create` then `payload migrate`, which repoints the
-   `user_id` foreign key to your admin collection. With `push` in development there is nothing to run.
+   `user_id` foreign key to your admin collection. With `push` in development there is
+   nothing to run, but on SQLite the first start after the upgrade fails with
+   `index admin_nav_preferences_user_idx already exists`: start the app again.
 
 If you changed your availability from the sidebar and also have a `users` collection with an
 `availability` field, check those values: the change was sent to `users` instead of your admin

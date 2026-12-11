@@ -28,7 +28,7 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.2.8)
       '@payloadcms/db-sqlite':
-        specifier: 3.88.0
+        specifier: ^3.88.0
         version: 3.88.0(payload@3.88.0(graphql@16.12.0)(typescript@5.9.3))
       '@payloadcms/next':
         specifier: ^3.88.0
