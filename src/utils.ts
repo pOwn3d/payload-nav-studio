@@ -109,6 +109,11 @@ export function dedupeNavItems(groups: NavGroupConfig[]): NavGroupConfig[] {
   return result
 }
 
+/** `routes.admin` without its trailing slash: `''` when the admin sits at the root. */
+export function adminRouteOf(config: { routes?: { admin?: string } }): string {
+  return (config.routes?.admin ?? '/admin').replace(/\/+$/, '')
+}
+
 /** Link protocols that must never appear in a nav href. */
 const FORBIDDEN_HREF_PROTOCOLS = ['javascript:', 'data:', 'vbscript:']
 

@@ -1,6 +1,8 @@
 import type { PayloadRequest, SanitizedPermissions } from 'payload'
 import { getAccessResults } from 'payload'
-import type { NavGroupConfig } from '../types.js'
+import type { NavGroupConfig, NavItemConfig, NavLayout } from '../types.js'
+import { adminRouteOf } from '../utils.js'
+import { sanitizeNavGroups } from './navLayoutValidation.js'
 
 /**
  * Permission filtering for the navigation tree.
@@ -29,18 +31,25 @@ export function canRead(perm: unknown): boolean {
   )
 }
 
+/** What one user may be shown, computed once per request. */
+export interface NavAccess {
+  /** Entries and sub-entries this user may be sent. */
+  filter: <T extends { href?: string; children?: unknown }>(entries: T[]) => T[]
+  /** Whether an entry survives `filter`, with or without all its sub-entries. */
+  isShown: (entry: { href?: string; children?: unknown }) => boolean
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 /**
- * Filter navigation groups/items based on user permissions.
- * Removes collections/globals the user cannot read, preventing structure enumeration.
+ * Decide what a user may be shown: collections and globals they cannot read, and
+ * those `admin.hidden` hides from them, are left out.
  *
  * Permissions come from `getAccessResults` — `payload.auth` is a plain function
  * and has no `.permissions` property, so the previous acquisition path was a
  * silent no-op that always returned the unfiltered nav.
  */
-export async function filterNavByPermissions(
-  groups: NavGroupConfig[],
-  req: PayloadRequest,
-): Promise<NavGroupConfig[]> {
+export async function createNavAccess(req: PayloadRequest): Promise<NavAccess> {
   /**
    * `getAccessResults` is all-or-nothing: it fans out over every collection and
    * global with a single `Promise.all`, and `getEntityPermissions` runs the host's
@@ -72,28 +81,41 @@ export async function filterNavByPermissions(
 
   // Only entities actually registered in the config are subject to filtering;
   // hrefs pointing at custom routes are left untouched.
-  const knownCollections = new Set((req.payload.config.collections ?? []).map((c) => c.slug))
-  const knownGlobals = new Set((req.payload.config.globals ?? []).map((g) => g.slug))
+  const collections = new Map((req.payload.config.collections ?? []).map((c) => [c.slug, c]))
+  const globals = new Map((req.payload.config.globals ?? []).map((g) => [g.slug, g]))
+
+  /** `admin.hidden`, boolean or per user, as Payload's own navigation reads it. */
+  const isHidden = (slug: string, entity: { admin?: { hidden?: unknown } }): boolean => {
+    const hidden = entity.admin?.hidden
+    if (typeof hidden !== 'function') return hidden === true
+    try {
+      return Boolean(hidden({ user: req.user }))
+    } catch (error) {
+      req.payload?.logger?.warn(
+        `[admin-nav] admin.hidden threw for "${slug}", hiding it: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      )
+      return true
+    }
+  }
+
+  const adminRoute = escapeRegExp(adminRouteOf(req.payload.config))
+  const collectionHref = new RegExp(`${adminRoute}/collections/([^/?#]+)`)
+  const globalHref = new RegExp(`${adminRoute}/globals/([^/?#]+)`)
 
   /** Permission predicate for a single nav entry, whatever its depth. */
-  const isEntryAllowed = (rawHref: string | undefined): boolean => {
-    const href = rawHref || ''
+  const isEntryAllowed = (href: unknown): boolean => {
+    if (typeof href !== 'string') return true
 
-    // Check collection-based items: /admin/collections/<slug>
-    const collMatch = href.match(/\/admin\/collections\/([^/?#]+)/)
-    if (collMatch) {
-      const slug = collMatch[1] as string
-      if (knownCollections.has(slug)) {
-        return permissions !== null && canRead(collectionPerms[slug]?.read)
-      }
-    }
-
-    // Check global-based items: /admin/globals/<slug>
-    const globalMatch = href.match(/\/admin\/globals\/([^/?#]+)/)
-    if (globalMatch) {
-      const slug = globalMatch[1] as string
-      if (knownGlobals.has(slug)) {
-        return permissions !== null && canRead(globalPerms[slug]?.read)
+    for (const [pattern, entities, perms] of [
+      [collectionHref, collections, collectionPerms],
+      [globalHref, globals, globalPerms],
+    ] as const) {
+      const slug = href.match(pattern)?.[1]
+      const entity = slug ? entities.get(slug) : undefined
+      if (slug && entity) {
+        return permissions !== null && canRead(perms[slug]?.read) && !isHidden(slug, entity)
       }
     }
 
@@ -107,15 +129,15 @@ export async function filterNavByPermissions(
    * predicate has to run at every depth: filtering only the first level left
    * children of unreadable collections visible in the sidebar.
    */
-  const filterEntries = <T extends { href?: string; children?: unknown }>(entries: T[]): T[] => {
+  const filter = <T extends { href?: string; children?: unknown }>(entries: T[]): T[] => {
     const kept: T[] = []
 
     for (const entry of entries) {
-      if (!isEntryAllowed(entry.href)) continue
+      if (!isEntryAllowed(entry?.href)) continue
 
-      const children = entry.children
+      const children = entry?.children
       if (Array.isArray(children) && children.length > 0) {
-        const filteredChildren = filterEntries(children as { href?: string; children?: unknown }[])
+        const filteredChildren = filter(children as { href?: string; children?: unknown }[])
         // A parent kept only to hold now-hidden children disappears with them.
         if (filteredChildren.length === 0 && !(entry.href || '').trim()) continue
         kept.push({ ...entry, children: filteredChildren } as unknown as T)
@@ -127,10 +149,22 @@ export async function filterNavByPermissions(
     return kept
   }
 
+  return { filter, isShown: (entry) => filter([entry]).length === 1 }
+}
+
+/**
+ * Filter navigation groups/items based on user permissions.
+ * Removes what the user may not see, preventing structure enumeration.
+ */
+export async function filterNavByPermissions(
+  groups: NavGroupConfig[],
+  req: PayloadRequest,
+): Promise<NavGroupConfig[]> {
+  const { filter } = await createNavAccess(req)
   const filtered: NavGroupConfig[] = []
 
   for (const group of groups) {
-    const filteredItems = filterEntries(group.items ?? [])
+    const filteredItems = filter(group.items ?? [])
 
     // Only include groups that have at least one visible item
     if (filteredItems.length > 0) {
@@ -139,4 +173,94 @@ export async function filterNavByPermissions(
   }
 
   return filtered
+}
+
+/**
+ * The part of a stored layout this user may be sent. A copy: the row is left as
+ * it is, so what they cannot see today comes back with the right to see it.
+ *
+ * A group the filtering empties goes, with its record key; a group the user had
+ * left empty stays.
+ */
+export function trimStoredLayout(navLayout: unknown, access: NavAccess): unknown {
+  if (!navLayout || typeof navLayout !== 'object') return navLayout
+  const layout = navLayout as Partial<NavLayout>
+  const dropped = new Set<string>()
+
+  const groups = Array.isArray(layout.groups)
+    ? layout.groups.flatMap((group) => {
+        if (!Array.isArray(group?.items)) return [group]
+        const items = access.filter(group.items)
+        if (items.length === 0 && group.items.length > 0) {
+          dropped.add(`g:${group.id}`)
+          return []
+        }
+        return [{ ...group, items }]
+      })
+    : layout.groups
+
+  const defaults =
+    layout.defaults && typeof layout.defaults === 'object'
+      ? Object.fromEntries(
+          Object.entries(layout.defaults).filter(
+            ([key, href]) => !dropped.has(key) && access.isShown({ href }),
+          ),
+        )
+      : layout.defaults
+
+  return { ...layout, groups, ...(defaults !== undefined && { defaults }) }
+}
+
+/**
+ * Put back into a layout being saved what `trimStoredLayout` kept from the user,
+ * at its former place: they could not have meant to remove what they never saw.
+ */
+export function restoreUnseenEntries(
+  previous: unknown,
+  next: NavLayout,
+  access: NavAccess,
+): NavLayout {
+  const stored = (previous ?? {}) as Partial<NavLayout>
+  const previousGroups = sanitizeNavGroups(stored.groups) ?? []
+  const groups = next.groups.map((group) => ({ ...group, items: [...(group.items ?? [])] }))
+  const present = new Set(groups.flatMap((group) => group.items.map((item) => item.id)))
+
+  const unseenOf = <T extends { id: string; href?: string; children?: unknown }>(entries: T[]) =>
+    entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => !access.isShown(entry))
+
+  previousGroups.forEach((group, groupIndex) => {
+    const unseen = unseenOf(group.items).filter(({ entry }) => !present.has(entry.id))
+    if (unseen.length > 0) {
+      let target = groups.find((candidate) => candidate.id === group.id)
+      if (!target) {
+        target = { ...group, items: [] as NavItemConfig[] }
+        groups.splice(groupIndex, 0, target)
+      }
+      for (const { entry, index } of unseen) target.items.splice(index, 0, entry)
+    }
+
+    // Unseen sub-entries of an entry the user was shown.
+    for (const item of group.items) {
+      const hidden = access.isShown(item) ? unseenOf(item.children ?? []) : []
+      if (hidden.length === 0) continue
+      for (const target of groups) {
+        const position = target.items.findIndex((candidate) => candidate.id === item.id)
+        if (position === -1) continue
+        const children = [...(target.items[position]!.children ?? [])]
+        for (const { entry, index } of hidden) {
+          if (!children.some((child) => child.id === entry.id)) children.splice(index, 0, entry)
+        }
+        target.items[position] = { ...target.items[position]!, children }
+      }
+    }
+  })
+
+  // The record of the default the layout was saved against, for the same entries.
+  const seen = trimStoredLayout(stored, access) as Partial<NavLayout>
+  const unseenRecord = Object.entries(stored.defaults ?? {}).filter(
+    ([key]) => !Object.hasOwn(seen.defaults ?? {}, key),
+  )
+  const defaults = { ...Object.fromEntries(unseenRecord), ...next.defaults }
+
+  return { ...next, groups, ...(Object.keys(defaults).length > 0 && { defaults }) }
 }

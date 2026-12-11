@@ -110,9 +110,12 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 
 ### Permission-Aware
 
-- `GET /default-nav` and `GET /discover` compute the caller's permissions through
-  `getAccessResults()` and drop every entry — sub-items included — whose `href` points at an
-  `/admin/collections/<slug>` or `/admin/globals/<slug>` the user cannot read
+- `GET /default-nav`, `GET /discover`, `GET /badges` and `GET /preferences` compute the caller's
+  permissions through `getAccessResults()` and drop every entry — sub-items included — whose `href`
+  points at a collection or global (under your `routes.admin`) that the user cannot read, or that
+  `admin.hidden` hides from them
+- A saved layout is only trimmed in the response: the stored row keeps those entries, saving puts
+  them back where they were, and they reappear with the right to see them
 - A group left with no visible item disappears with its items
 - Items pointing at custom routes, or at a slug that is not a registered collection or global, are
   left untouched
@@ -136,7 +139,8 @@ Powered by [@dnd-kit](https://dndkit.com/), bundled into the package:
 - **Collections** grouped by their `admin.group`, **globals** in a `Configuration` group, **custom
   views** in a `Views` group
 - **Smart icons** — 53 slug-to-icon mappings plus substring matching (fallback: `box`)
-- `admin.hidden: true` entities are skipped; `admin.custom.navHidden: true` ones are added hidden
+- `admin.hidden: true` and `admin.group: false` entities are skipped, and a function in
+  `admin.hidden` is evaluated for each user; `admin.custom.navHidden: true` ones are added hidden
   (`visible: false`) so users can re-enable them in the customizer
 
 ### i18n
@@ -289,7 +293,7 @@ Auto-discovery will:
 - Add custom admin views to a `Views` group
 - Guess icons from 53 slug mappings and substring matches (`pages` → `file-text`, `users` → `users`,
   `media` → `image`, …), falling back to `box`
-- Skip collections and globals with `admin.hidden: true`, and add those with
+- Skip collections and globals with `admin.hidden: true` or `admin.group: false`, and add those with
   `admin.custom.navHidden: true` as hidden items
 
 `autoDiscoverNav()` is exported if you want to generate the base layout and change it. It takes the
@@ -495,6 +499,9 @@ const openTickets: NavBadgeFn = async (req) => {
   const { totalDocs } = await req.payload.count({
     collection: 'tickets',
     where: { status: { equals: 'open' } },
+    // Count what this user may read: the Local API skips access control by default.
+    overrideAccess: false,
+    req,
   })
   return totalDocs
 }

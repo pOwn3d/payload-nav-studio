@@ -7,7 +7,8 @@ import {
   validateNavLayout,
 } from '../utils/navLayoutValidation.js'
 import { listRemovedEntries } from '../utils/mergeNavLayout.js'
-import type { NavGroupConfig } from '../types.js'
+import { createNavAccess, restoreUnseenEntries, trimStoredLayout } from '../utils/navPermissions.js'
+import type { NavGroupConfig, NavLayout } from '../types.js'
 
 /**
  * Read the JSON body without ever buffering more than `MAX_BODY_BYTES`.
@@ -109,7 +110,8 @@ function getUserId(req: { user?: unknown }): string | number {
 
 /**
  * GET handler — retrieve current user's nav preferences.
- * Returns the navLayout or null if no custom layout is saved.
+ * Returns the navLayout or null if no custom layout is saved, without what this
+ * user may no longer see. The row itself is not touched.
  *
  * `removed`, sent only when not empty, lists the entries of `navLayout.defaults` that are gone from
  * `defaultNav`, the unfiltered one. It only ever names keys the row already
@@ -137,14 +139,14 @@ export function createGetPreferencesHandler(
       })
 
       const doc = result.docs[0] as Record<string, unknown> | undefined
+      const navLayout = doc?.navLayout
+        ? trimStoredLayout(doc.navLayout, await createNavAccess(req))
+        : null
       const removed = defaultNav
-        ? listRemovedEntries(
-            (doc?.navLayout as { defaults?: unknown } | undefined)?.defaults,
-            defaultNav,
-          )
+        ? listRemovedEntries((navLayout as { defaults?: unknown } | null)?.defaults, defaultNav)
         : []
       return Response.json({
-        navLayout: doc?.navLayout ?? null,
+        navLayout,
         version: doc?.version ?? null,
         collapsedGroups: (doc?.collapsedGroups as string[] | undefined) ?? [],
         ...(removed.length > 0 && { removed }),
@@ -212,7 +214,15 @@ export function createSavePreferencesHandler(collectionSlug: string): PayloadHan
       // Build the update data — only include provided fields
       const updateData: Record<string, unknown> = {}
       if (navLayout && typeof navLayout === 'object') {
-        updateData.navLayout = navLayout
+        // What this user was not shown is not theirs to remove by saving.
+        updateData.navLayout =
+          existingDoc?.navLayout && Array.isArray((navLayout as { groups?: unknown }).groups)
+            ? restoreUnseenEntries(
+                existingDoc.navLayout,
+                navLayout as unknown as NavLayout,
+                await createNavAccess(req),
+              )
+            : navLayout
         // `|| 1` also rewrote a legitimate version 0 (the nav fingerprint is an
         // unsigned djb2 hash, so 0 is a valid value) into 1, which the client
         // then reads back as a version mismatch and wipes the layout.

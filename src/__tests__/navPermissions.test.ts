@@ -338,6 +338,42 @@ describe('GET /default-nav — ce que l\'utilisateur a le droit de voir dans la 
   })
 })
 
+describe('admin.hidden en fonction qui lève', () => {
+  it('masque l\'entrée et le journalise, plutôt que de l\'envoyer', async () => {
+    mockedAccess.mockResolvedValue({
+      collections: { pages: { read: true }, broken: { read: true } },
+    } as never)
+    const req = makeReq({ collections: ['pages'] })
+    const warnings: string[] = []
+    Object.assign(req.payload.logger, { warn: (message: string) => warnings.push(message) })
+    ;(req.payload.config.collections as unknown[]).push({
+      slug: 'broken',
+      admin: {
+        hidden: () => {
+          throw new Error('no roles on this user')
+        },
+      },
+    })
+
+    const { body } = await defaultNavOf(
+      [
+        {
+          id: 'g',
+          title: 'G',
+          items: [
+            item('pages', '/admin/collections/pages'),
+            item('broken', '/admin/collections/broken'),
+          ],
+        },
+      ],
+      req,
+    )
+
+    expect(body.defaultNav[0].items.map((i: any) => i.id)).toEqual(['pages'])
+    expect(warnings.join()).toContain('no roles on this user')
+  })
+})
+
 describe('GET /default-nav — métadonnées servies au client', () => {
   it('signale la présence de compteurs seulement quand un résolveur est déclaré', async () => {
     mockedAccess.mockResolvedValue({ collections: {} } as never)

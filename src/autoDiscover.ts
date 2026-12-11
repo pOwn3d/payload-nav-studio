@@ -14,6 +14,7 @@
 
 import type { Config } from 'payload'
 import type { NavGroupConfig, NavItemConfig, LocalizedString } from './types.js'
+import { adminRouteOf } from './utils.js'
 
 // ── Icon guessing ──
 
@@ -225,6 +226,7 @@ function detectPluginGroups(config: Config): {
  */
 export function autoDiscoverNav(config: Config): NavGroupConfig[] {
   const { pluginPrefixes, viewGroups } = detectPluginGroups(config)
+  const adminRoute = adminRouteOf(config)
 
   // Map: group key → { title, items }
   const groupMap = new Map<string, { title: LocalizedString; items: NavItemConfig[] }>()
@@ -269,7 +271,9 @@ export function autoDiscoverNav(config: Config): NavGroupConfig[] {
 
     // Skip collections with admin.hidden: true — Payload 3 blocks their admin routes (→ 404).
     // Plugin authors should use admin.custom.navHidden instead (see below).
-    if (adminObj?.hidden === true) continue
+    // `admin.group: false` takes the collection out of Payload's navigation.
+    // A function in `admin.hidden` depends on the user: filtered per request.
+    if (adminObj?.hidden === true || adminGroup === false) continue
 
     // admin.custom.navHidden: true — hides from nav by default but keeps the route working.
     // Users can re-enable it in the Customizer and the link will work.
@@ -286,7 +290,7 @@ export function autoDiscoverNav(config: Config): NavGroupConfig[] {
 
     addToGroup(key, title, {
       id: collection.slug,
-      href: `/admin/collections/${collection.slug}`,
+      href: `${adminRoute}/collections/${collection.slug}`,
       label,
       icon: guessIcon(collection.slug),
       matchPrefix: true,
@@ -301,7 +305,7 @@ export function autoDiscoverNav(config: Config): NavGroupConfig[] {
     const adminCustom = adminObj?.custom as Record<string, unknown> | undefined
 
     // Skip globals with admin.hidden: true — their admin routes return 404.
-    if (adminObj?.hidden === true) continue
+    if (adminObj?.hidden === true || adminGroup === false) continue
 
     // admin.custom.navHidden: true — hidden in nav but route stays accessible.
     const navHidden = adminCustom?.navHidden === true
@@ -317,7 +321,7 @@ export function autoDiscoverNav(config: Config): NavGroupConfig[] {
 
     addToGroup(key, title, {
       id: `global-${global.slug}`,
-      href: `/admin/globals/${global.slug}`,
+      href: `${adminRoute}/globals/${global.slug}`,
       label,
       icon: guessIcon(global.slug),
       ...(navHidden && { visible: false }),
@@ -342,7 +346,7 @@ export function autoDiscoverNav(config: Config): NavGroupConfig[] {
 
       addToGroup(groupKey, groupTitle, {
         id: `view-${key}`,
-        href: `/admin${viewObj.path}`,
+        href: `${adminRoute}${viewObj.path}`,
         label: key
           .split('-')
           .map((w) =>

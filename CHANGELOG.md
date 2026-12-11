@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The navigation applies the same visibility rules everywhere: under a custom `routes.admin`, in
+  saved layouts (the stored row is left as it is), and for `admin.hidden` functions and
+  `admin.group: false`. Auto-discovered links follow `routes.admin`.
+- The README badge example now counts with the request's own access.
 - Deleting a user who has navigation preferences now works on SQLite and Postgres.
 - The uninstall steps of the README now go through Payload's migrations, and name the right
   `collectionSlug` option.
